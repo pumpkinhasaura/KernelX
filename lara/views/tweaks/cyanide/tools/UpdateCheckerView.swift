@@ -9,7 +9,7 @@ import SwiftUI
 
 struct UpdateCheckerView: View {
     @ObservedObject private var checker = UpdateCheckerLogic.shared
-    @AppStorage("lara.update.autoCheckOnOpen") private var autoCheckOnOpen = false
+    @AppStorage("kx.update.autoCheckOnOpen") private var autoCheckOnOpen = true
 
     var body: some View {
         List {
@@ -33,7 +33,7 @@ struct UpdateCheckerView: View {
             } header: {
                 HeaderLabel(text: "Status", icon: "arrow.triangle.2.circlepath")
             } footer: {
-                Text("Queries the KernelX GitHub releases feed. Network access is only used when you check or enable auto-check.")
+                Text("Checks the public KernelX GitHub releases feed. KernelX also checks once on app launch, at most once every 24 hours.")
             }
 
             Section {
@@ -44,6 +44,11 @@ struct UpdateCheckerView: View {
                 }
                 .disabled(checker.checking)
                 if checker.updateAvailable {
+                    if let urlString = checker.downloadURL, let url = URL(string: urlString) {
+                        Link(destination: url) {
+                            Label("Download KernelX.ipa", systemImage: "square.and.arrow.down")
+                        }
+                    }
                     if let urlString = checker.latestURL, let url = URL(string: urlString) {
                         Link(destination: url) {
                             Label("View Release", systemImage: "arrow.up.forward.app")
@@ -66,6 +71,8 @@ struct UpdateCheckerView: View {
                 }
             } header: {
                 HeaderLabel(text: "Actions", icon: "wrench.and.screwdriver")
+            } footer: {
+                Text("Download the new KernelX.ipa in Safari, then install it with your signing or sideload tool.")
             }
 
             if let notes = checker.releaseNotes, !notes.isEmpty, checker.updateAvailable {
@@ -84,7 +91,7 @@ struct UpdateCheckerView: View {
             } header: {
                 HeaderLabel(text: "Options", icon: "gearshape")
             } footer: {
-                Text("Auto-check is throttled to once per process and at most once every 24 hours. To check automatically on app launch, call UpdateCheckerLogic.shared.checkIfNeeded() from lara.swift (see PORT_NOTES.md).")
+                Text("KernelX checks for updates on app launch and throttles the check to once every 24 hours. Turn this off to stop automatic checks.")
             }
         }
         .navigationTitle("Update Checker")

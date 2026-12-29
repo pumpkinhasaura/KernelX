@@ -152,6 +152,9 @@ struct lara: App {
             .onAppear {
                 let isAutorun = CommandLine.arguments.contains("-autorun") || CommandLine.arguments.contains("-primtest") || CommandLine.arguments.contains("-rcprobe") || CommandLine.arguments.contains("-rctest") || CommandLine.arguments.contains("-rcdump2") || CommandLine.arguments.contains("-rcdump3") || CommandLine.arguments.contains("-lifetest") || CommandLine.arguments.contains("-sysinit") || CommandLine.arguments.contains("-sigtermtest") || CommandLine.arguments.contains("-doubleinit")
                 gAutorunMode = isAutorun
+                if !isAutorun {
+                    UpdateCheckerLogic.shared.checkIfNeeded()
+                }
                 if isAutorun {
                     let docsPath = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first!.path
                     let autorunLogPath = docsPath + "/lara_autorun.log"

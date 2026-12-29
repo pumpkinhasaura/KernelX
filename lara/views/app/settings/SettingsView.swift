@@ -30,6 +30,7 @@ enum logsdisplaymode: String, CaseIterable {
 struct SettingsView: View {
     @EnvironmentObject var mgr: laramgr
     @ObservedObject private var theme = AppTheme.shared
+    @ObservedObject private var updater = UpdateCheckerLogic.shared
     
     @AppStorage("selectedMethod") private var selectedMethod: method = .hybrid
     @AppStorage("keepAlive") private var keepAlive: Bool = false
@@ -71,6 +72,9 @@ struct SettingsView: View {
 
                 Section(header: HeaderLabel(text: "About", icon: "info.circle")) {
                     AppInfoCell()
+                    NavigationLink(updater.updateAvailable
+                        ? "Update Available (v\(updater.latestVersion ?? ""))"
+                        : "Check for Updates", destination: UpdateCheckerView())
                     NavigationLink("Appearance", destination: ThemeView())
                     NavigationLink("Credits", destination: CreditsView())
                     NavigationLink("Licenses", destination: LicenseView())

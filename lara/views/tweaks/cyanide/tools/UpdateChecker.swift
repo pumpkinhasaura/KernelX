@@ -2,8 +2,7 @@
 //  UpdateChecker.swift
 //  KernelX
 //
-//  GitHub release update checker (ported from Cyanide UpdateChecker.m,
-//  AGPL-3.0), pointed at the lara-f2 repository.
+//  GitHub release update checker, pointed at the KernelX repository.
 //
 
 import Foundation
@@ -11,11 +10,11 @@ import Combine
 
 final class UpdateCheckerLogic: ObservableObject {
     static let shared = UpdateCheckerLogic()
-    static let releasesAPI = "https://api.github.com/repos/Ping-2o/lara-f2/releases/latest"
-    static let releasesPage = "https://github.com/Ping-2o/lara-f2/releases"
-    static let skippedVersionKey = "lara.update.skippedVersion"
-    static let snoozeUntilKey = "lara.update.snoozeUntil"
-    static let lastCheckAtKey = "lara.update.lastCheckAt"
+    static let releasesAPI = "https://api.github.com/repos/pumpkinhasaura/KernelX/releases/latest"
+    static let releasesPage = "https://github.com/pumpkinhasaura/KernelX/releases"
+    static let skippedVersionKey = "kx.update.skippedVersion"
+    static let snoozeUntilKey = "kx.update.snoozeUntil"
+    static let lastCheckAtKey = "kx.update.lastCheckAt"
     static let snoozeDuration: TimeInterval = 24 * 60 * 60
     static let autoCheckMinInterval: TimeInterval = 24 * 60 * 60
 
@@ -23,6 +22,7 @@ final class UpdateCheckerLogic: ObservableObject {
     @Published var status: String?
     @Published var latestVersion: String?
     @Published var latestURL: String?
+    @Published var downloadURL: String?
     @Published var releaseNotes: String?
     @Published var updateAvailable = false
 
@@ -77,7 +77,7 @@ final class UpdateCheckerLogic: ObservableObject {
         }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        req.setValue("lara-f2", forHTTPHeaderField: "User-Agent")
+        req.setValue("KernelX", forHTTPHeaderField: "User-Agent")
         let task = URLSession.shared.dataTask(with: req) { [weak self] data, response, error in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -104,6 +104,16 @@ final class UpdateCheckerLogic: ObservableObject {
                 self.latestVersion = latest
                 self.latestURL = htmlURL
                 self.releaseNotes = release["body"] as? String
+                self.downloadURL = nil
+                if let assets = release["assets"] as? [[String: Any]] {
+                    for asset in assets {
+                        guard let name = asset["name"] as? String,
+                              name.lowercased().hasSuffix(".ipa"),
+                              let url = asset["browser_download_url"] as? String else { continue }
+                        self.downloadURL = url
+                        break
+                    }
+                }
                 let d = UserDefaults.standard
                 if Self.compareVersions(latest, current) != .orderedDescending {
                     self.updateAvailable = false
@@ -115,10 +125,12 @@ final class UpdateCheckerLogic: ObservableObject {
                 self.status = "Update available: v\(latest) (current v\(current))."
                 if !manual {
                     if d.string(forKey: Self.skippedVersionKey) == latest {
+                        self.updateAvailable = false
                         self.markAutoCheckTimestamp()
                         return
                     }
                     if let until = d.object(forKey: Self.snoozeUntilKey) as? Date, until > Date() {
+                        self.updateAvailable = false
                         self.markAutoCheckTimestamp()
                         return
                     }
@@ -138,11 +150,13 @@ final class UpdateCheckerLogic: ObservableObject {
         if let v = latestVersion {
             UserDefaults.standard.set(v, forKey: Self.skippedVersionKey)
             status = "Skipped v\(v)."
+            updateAvailable = false
         }
     }
 
     func snoozeLatest() {
         UserDefaults.standard.set(Date().addingTimeInterval(Self.snoozeDuration), forKey: Self.snoozeUntilKey)
         status = "Reminded in 24 hours."
+        updateAvailable = false
     }
 }

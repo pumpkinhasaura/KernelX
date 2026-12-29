@@ -12,6 +12,7 @@ struct ContentView: View {
     @EnvironmentObject private var mgr: laramgr
     @ObservedObject private var logger = globallogger
     @ObservedObject private var theme = AppTheme.shared
+    @ObservedObject private var updater = UpdateCheckerLogic.shared
     @AppStorage("selectedMethod") private var selectedmethod: method = .hybrid
     @AppStorage("logsdisplaymode") private var selectedlogsdisplaymode: logsdisplaymode = .toolbar
     @AppStorage("loggerNoBS") private var loggernobs: Bool = true
@@ -27,6 +28,7 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             List {
+                UpdateSection
                 WarningSection
                 BrandSection
                 AlertsSection
@@ -78,6 +80,38 @@ struct ContentView: View {
         }
     }
     
+    @ViewBuilder private var UpdateSection: some View {
+        if updater.updateAvailable, let latest = updater.latestVersion {
+            Section {
+                HStack(spacing: 12) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(.title2)
+                        .foregroundStyle(.green)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Update available: v\(latest)")
+                            .font(.subheadline.weight(.semibold))
+                        Text("You have v\(updater.currentVersion).")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                if let s = updater.downloadURL, let url = URL(string: s) {
+                    Link(destination: url) {
+                        Label("Download KernelX.ipa", systemImage: "square.and.arrow.down")
+                    }
+                }
+                if let s = updater.latestURL, let url = URL(string: s) {
+                    Link(destination: url) {
+                        Label("Open release page", systemImage: "arrow.up.forward.app")
+                    }
+                }
+            } header: {
+                HeaderLabel(text: "Update", icon: "arrow.triangle.2.circlepath")
+            }
+        }
+    }
+
     private var WarningSection: some View {
         Section {
             PlainAlert(
