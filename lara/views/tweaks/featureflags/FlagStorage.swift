@@ -63,6 +63,9 @@ enum FlagStorage {
     }
 
     private static func isDirectory(_ path: String, mgr: laramgr) -> Bool {
+        // Prefer lstat: it sees directories that the kernel ncache listing can miss.
+        if (try? info(path, directory: true)) != nil { return true }
+        if (try? info(path, directory: false)) != nil { return false }
         let parent = (path as NSString).deletingLastPathComponent
         let name = (path as NSString).lastPathComponent
         guard let list = entries(parent, mgr: mgr) else { return false }
@@ -193,9 +196,19 @@ enum FlagStorage {
             if isDirectory(path, mgr: mgr) { continue }
             let parentInfo = try requiredDirectory(parent)
             try withDirectoryOwner(parent, mgr: mgr) {
-                try fm.createDirectory(
-                    atPath: path, withIntermediateDirectories: false,
-                    attributes: [.posixPermissions: 0o755])
+                do {
+                    try fm.createDirectory(
+                        atPath: path, withIntermediateDirectories: false,
+                        attributes: [.posixPermissions: 0o755])
+                } catch {
+                    let ns = error as NSError
+                    // EEXIST: the directory can exist even when the kernel list misses it.
+                    if ns.code == NSFileWriteFileExistsError {
+                        if isDirectory(path, mgr: mgr) { return }
+                        throw FlagError("A file with the same name exists at \(path). Move or remove it first.")
+                    }
+                    throw FlagError("Could not create \(path): \(error.localizedDescription)")
+                }
                 guard mgr.apfsown(path: path, uid: parentInfo.st_uid, gid: parentInfo.st_gid) else {
                     try? fm.removeItem(atPath: path)
                     throw FlagError("Could not set owner of new directory \(path)")
