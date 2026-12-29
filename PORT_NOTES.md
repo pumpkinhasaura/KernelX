@@ -1694,3 +1694,218 @@ app).
 - Limitation unchanged and stated in-app/README: live SpringBoard per-frame Lua animation is
   not applied with current RemoteCall-only primitives; hook-point probing/visibility hook,
   catalog, prefs, script viewer and in-app Lua preview are available.
+
+---
+
+# Full Terminus runtime port (branch port/terminus-full, v1.1.0 build 43 ready)
+
+Reference: Revealer-team/Terminus latest main `ab98ffe002422df52f26d3480f6e839ac982f51f`
+(checked after `e7814d9`: `223661d` restore socket KRW/selectRuntimePrimitives and
+`ab98ffe` dynamic RemoteCall layouts + 42-bit MTE socket tags; no changes to transport,
+host_statistics64 relay, zero/max/exact carriers or bulk algorithms since e7814d9).
+
+## What is now real (not bookkeeping)
+- `lara/kexploit/terminus_runtime/` embeds the real Terminus runtime adapted to lara's
+  signed profile fields (no machine/build gates, no hardcoded kernel offsets):
+  - `terminus_hwx_layout.{h,m}`: dynamic HWX PlanarMap/symbol/relocation layout resolver
+    (native/generic read, maximum write, exact write, zero maps, redirect descriptors).
+  - `terminus_target.{h,m}`: profile-derived target plan; selects the Terminus carrier
+    template set from the signed 18-family catalog (size + SHA-256 verified), including
+    the redirect S9/S10/S11 `zero_h18_template` two-map plan override and native H12/H13
+    read graphs. Logs plan overrides.
+  - `terminus_transport.{h,m}`: Terminus transport with clone/direct loads, retries,
+    delayed unload tickets, admission/quiesce/drain, cleanup-context retention.
+  - `terminus_ane_read.m`: real `host_statistics64` copyout read relay (HOST_VM_INFO64
+    control/data freeze, prime, decode +0x48/+0x90, six-word exact/composed restore,
+    verification and retry, control re-arm).
+  - `terminus_ane_write.m`: real zero/max/exact write carriers (one/two-map zero +
+    redirect scratch procedure, maximum carrier, composed zero+max exact, direct exact
+    graph with 82-field scratch context, verification/rollback in ANE buffer writes).
+  - `terminus_bulk.m`: real acknowledged dual-cache bulk read/RMW session using signed
+    profile `bulk_read_*` control/data/flavor/count + ack control/data/flavor/count,
+    pointer acknowledgement polling, observed writes with rollback, ordered teardown.
+  - `terminus_api.m`: serialized C API, cleanup retention/retry, counters, `tr_selftest`.
+- `offsets_profile.{h,m}`: parses and validates the sealed 18-family `templates` catalog
+  (canonical catalog SHA-256 + every selected binding membership + size/SHA-256).
+- `libkrw.m`: Terminus runtime is initialized before proc walk/socket setup from the
+  verified slide; legacy F2 ANE models/connections are released before Terminus transport
+  loads. All ANE-direct/bulk reads/writes route through Terminus runtime; the persistent
+  socket carrier serves general reads/writes after setup. No stub path remains.
+
+## Selection / fallback rules
+1. **Terminus runtime first** whenever the signed profile validates (sealed catalog +
+   target/geometry invariants + transport/templates). Proc walk and socket setup reads use
+   the real acknowledged dual-cache bulk session.
+2. **Persistent socket carrier primary** on profiles with complete socket/PTOV globals
+   (39-bit or 42-bit, legacy or redirect geometry, matching latest Terminus
+   `socketCompatible`). Default 24A435 uses Terminus runtime + bulk setup reads, then
+   socket carrier for RemoteCall/PE/NSBar; ANE runtime is retained for fallback/selftest
+   (quiesced after activation). MTE socket-active mode releases the ANE runtime and latches
+   lara's carrier-only mode.
+3. **ANE-direct primary** when socket globals are absent/incomplete (A12X exception) or
+   when forced with `-terminusdirect` / `-terminusbulk`: real read relay + zero/max/exact
+   carriers. Forced direct uses a temporary bulk session for fast proc-walk init then ends
+   it so public reads use the relay; `-terminusbulk` keeps the acknowledged RMW session open.
+4. **Safe fallbacks (explicitly logged)**:
+   - socket setup failure -> Terminus ANE-direct relay/zero/max/exact fallback;
+   - Terminus runtime init failure on 39-bit non-MTE -> legacy F2 sel0/23-op path reopened
+     with explicit `TERMINUS_INIT_FAIL ... legacy F2 fallback` log;
+   - wide-VA/MTE Terminus init failure -> fail closed `-16` (no unsafe legacy DMA).
+5. **Pacing**: restored Terminus defaults (`KRWPendingUnloadHighWater=4`,
+   `KRWUnloadDelayNS=1500ms`), fixed unload-ticket lock (synchronizes on held-object array,
+   not `self`, so unloads progress while a load retries), and added slot-aware drain on
+   ANE code 54 (`no ANE resources`) before retry. Cleanup retains context on incomplete
+   teardown and retries on next init/fini.
+
+## Proc-list walk optimization
+- `libkrw.m` and `utils.m procbypid` now try the signed-profile XNU PID hash descriptor
+  (`socket_pid_hash_descriptor`, PID mix + bucket walk with `link-0x40` PID check) as a
+  direct self/target proc anchor before walking allproc/kernproc.
+- Fallback `krw_proc_from_head` no longer reads `p_name` for every non-matching process
+  (removed 4 bulk/model window retargets per process), logs only every 64 entries, and
+  logs `PROC_ANCHOR ... duration_ms=` / `PROC_WALK ... duration_ms=`.
+- Proc walk runs inside the real Terminus bulk session (socket/default and forced-direct
+  temp session), so reads are host_statistics64 cache copyouts rather than per-kread ANE
+  model loads. Target: sub-second hash anchor; fallback list walk bounded by 2 reads/proc.
+- Static verification only for the new proc-anchor path (device agent to measure on 24A435;
+  timing logs are emitted in `lara_autorun.log`).
+
+## Static verification (final branch build)
+- `xcodebuild -project lara.xcodeproj -scheme lara -configuration Release -sdk iphoneos
+  -derivedDataPath /tmp/lara_port_terminus_full_dd_final build CODE_SIGNING_ALLOWED=NO`
+  -> **BUILD SUCCEEDED**; Info.plist `1.1.0` (43); 18 sealed `*_template.hwx` bundled.
+- Binary markers: `[terminus]`=15, `SEALED_TEMPLATE catalog verified`=2,
+  `carrier plan overrides`=1, `ANE_DIRECT forced`=1, `terminus selftest`=1,
+  `bulk session begin`=3; `darksword`=0; literal `\n`=0; debug logs
+  (`schedule unload`/`unload done`/`read relay target`/`zero64 result`/`max64 result`)
+  all 0.
+- No hardcoded offsets/compat gates added; no SPTM/AMFI writes; credits/licenses unchanged
+  (Terminus GPL-3.0/NOTICE preserved).
+
+## Device evidence (24A435, before device handoff; no device testing by port agent after handoff)
+- Default socket path (build with Terminus runtime bulk setup + lara socket carrier):
+  `SEALED_TEMPLATE catalog verified (18 families ...)`, `bulk session begin`,
+  `bulk session end reads=76 windows=76 ack_polls=50 observed_writes=1`,
+  `SOCKET_CARRIER ACTIVE`, `libkrw selftest rc=0`, RemoteCall `remote getpid=1250`,
+  NSBar apply/update/stop `1/1/1`, `SOCKET_CARRIER DEINIT PASS`, `runtime stopped clean`.
+- Forced ANE-direct + `-terminusselftest` (with profile-plan-corrected
+  `zero_h18_template` 2-map): `selftest direct read relay ... PASS`, exact/zero/max write
+  PASS, bulk read/RMW PASS, stats `relay=13 zero=161 max=109 exact=3 composed=107
+  bulk_reads=9 windows=9 ack_polls=5 observed=2`, `selftest PASS`, `libkrw selftest rc=0`.
+- Caveat: repeated forced-ANE-direct stress on 24A435 exhausted ANE program resources
+  (`code 54 no ANE resources`) until userspace reboot; final pacing uses Terminus defaults
+  + slot-aware drain, but final default/forced-direct device re-test is pending device-agent
+  handoff (device was locked/unavailable after reboot and only device-agent may test now).
+  MTE/42-bit hardware validation also remains with device agent.
+
+---
+
+# Terminus-only experimental branch (terminus-only, v2.0.0 build 48)
+
+Branch `terminus-only` is cut from lara main v1.1.3 (`389e7ee`) and is an
+experimental Terminus-only build off-main. All KRW read/write primitives,
+socket carrier, bulk RMW session, write carriers and RemoteCall layout come
+from the embedded Terminus runtime (`lara/kexploit/terminus_runtime/`, GPL-3.0)
+driven exclusively by the signed profile `profile.terminus_port` block
+(ios-offsets-db `ba8c984a`, schema 1, Terminus `ab98ffe`). Legacy F2 KRW
+read/write/23-op models, legacy lara socket carrier, legacy clone transport
+and legacy `terminus_backend` adapter are removed. Missing/invalid
+`terminus_port` fields fail closed with localized status.
+
+## Changes in this branch
+- `offsets_profile.{h,m}`: parses/validates the full signed `terminus_port`
+  block (template_plan, kernel_layout, remote_call, socket, va_layout 4-bit,
+  slide_leak); selected template bindings must exist in the sealed catalog;
+  authoritative 4-bit VA metadata and corrected/extended RemoteCall fields are
+  applied; fail-closed error string exposed via `lara_terminus_profile_error`.
+- `terminus_target.{h,m}`: profile-driven target only (no hardcoded template
+  tables/geometry switch); copies addresses/planes/link/plan flags/template
+  bindings/RemoteCall fields/socket globals from signed profile.
+- `terminus_socket.m` (new): Terminus socket carrier adapted to profile
+  offsets (proc_pid_hash_link/proc_pid/proc_ro/task_map/vm_map_pmap/pmap roots/
+  fd chain/socket queue/tail/flags); no hardcoded 0xa0/0x40 offsets.
+- `libkrw.m`: Terminus-only KRW adapter; all kread/kwrite route through
+  `tr_read`/`tr_write` (socket/bulk/ANE selected by Terminus runtime);
+  proc-walk uses signed-profile PID hash anchor; KASLR leak uses profile
+  `slide_pin` candidates and bundled benign ANE template (no kernelcache
+  download/fetch); no legacy F2 KRW paths.
+- `RemoteCall.m`/`thread.m`/`utils.m`: removed hardcoded fallbacks
+  (0x1b8/0x100/0xc8/0xa0/0x40); use profile fields. RemoteCall guard/write
+  now routes through Terminus socket primitives.
+- Kernelcache UI/fetch removed: deleted `fetchkcache.swift`, removed
+  Kernelcache settings/Content buttons/import UI, removed libgrabkernel2
+  embed/dylib; `offsets.m` kernelcache/XPF download+resolve paths stubbed to
+  profile-ready (fail closed from signed profile only).
+- UI responsiveness: `laramgr` batches ds log lines (80 ms flush, one main
+  hop per batch), throttles progress/status UI updates, and `Logger` gained
+  `logBatch` (one @Published update per batch). Heavy exploit init/KASLR leak/
+  proc walk/runtime/RemoteCall remain on background queues.
+- SIGKILL/app-switcher safety: background suspend always stops the Terminus
+  runtime (`tr_fini` -> end bulk, restore socket queue, close carrier fds/page,
+  drain/unload ANE), and foreground resumes via full `tr_init` (prior working
+  method). A faster socket-resource-retaining resume was tried and caused a
+  kernel panic (23:21 panic log); it was removed. `-holdrcbg` test hook added
+  to reproduce background suspend + SIGKILL.
+- Version bumped to 2.0.0 (48); Terminus credits/licenses preserved.
+
+## Static verification
+- Release `iphoneos` unsigned build `BUILD SUCCEEDED`; 18 sealed templates;
+  `darksword=0`; literal `\n=0`; `sel0/f2leak/leak23/kernelcache=0` in binary;
+  `terminus_port` markers present; no libgrabkernel2 embedded.
+
+## Device verification (24A435, iPhone 16e)
+- Fresh KASLR leak with `-slideclear -lifetest -terminusselftest`: slide pinned
+  in 11.3s (1035 hits mask 0xf), proc walk 60.9ms, Terminus selftest PASS,
+  RemoteCall `remote getpid=37`, clean deinit (`runtime stopped clean`).
+- `-lifetest -lifetestbgstat`: background suspend restores socket queue and
+  stops runtime clean; foreground full re-init resumes carrier + RemoteCall
+  (`rcready=true`, resume_ms ~7975ms, slow but stable; fast resume removed).
+- `-holdrc -holdrcbg` then SIGKILL (`devicectl process terminate --kill`):
+  RemoteCall active -> background suspend stops runtime/restores socket ->
+  SIGKILL; device stayed booted, no new panic log.
+- Panic caveat: fast socket-resource-retaining resume panicked at 23:21:26
+  (panic-full-2026-12-28-232126) and was reverted; final branch uses full
+  stop/init resume.
+
+---
+
+# v2.0.1-terminus — wide-VA/MTE A19 Pro fixes (2.0.1 build 49)
+
+- Restored Terminus `KRWIsCanonicalKernelAddress` top-band check (accepts
+  42-bit `0xfffffd` physical-aperture aliases used by the socket page-table
+  walk) using profile tag mask; socket carrier now activates on wide-VA/MTE
+  instead of falling back to ANE-direct carriers.
+- Ported Cyanide-terminus H18 bulk freeze MTE fix (`KBULK FREEZE_POINTER`):
+  after freezing the primary cache, read the cache data pointer via the frozen
+  ack cache and restore the original tagged/static pointer before copyout.
+- Added 20 s RemoteCall init watchdog + sequence invalidation in laramgr so
+  Initialize RemoteCall can never hang the UI forever; fail-closed status.
+- Kept full `tr_fini`/`tr_init` background resume (fast socket-resource
+  resume remains reverted due to earlier panic).
+- 24A435 regression: lifetest/selftest/RemoteCall/NSBar/deinit PASS.
+
+---
+
+# v2.0.2-terminus — Cyanide beta-5 adapted port (2.0.2 build 50)
+
+- Replaced the simplified Terminus runtime with an adapted Cyanide-terminus
+  `fixes/beta-5` (a83446a; beta-5-preview a150598) / upstream Terminus core,
+  renamed/integrated into `lara/kexploit/terminus_runtime/` (`terminus_core*`,
+  `trw_` C API via `terminus_api.m`).
+- Signed `terminus_port` is the only data layer: `terminus_profile_bridge.*`
+  builds `KRWKernelLayout`; `terminus_target.m` reads template plan/geometry/
+  flags from the profile; no kernelcache download/fetch; no machine tables.
+- Ported beta-5 42-bit MTE tag preservation, aperture socket carrier,
+  profile-derived socket object offsets, bulk pre-prime pointer restore +
+  H18 freeze pointer repair, S9 carrier store proof, live RemoteCall layout
+  resolver and profile-derived RemoteCall offsets.
+- Canonical address validation selects the signed profile VA band by va_bits;
+  rejects legacy 39-bit band on 42-bit (fixes iPhone19,7 copy_validate panic).
+- MTE tag heuristic no longer disables tags on signed preserve_tag profiles.
+- `libkrw.m` skips bulk overlay on active socket carrier; exact writes route
+  through `tr_write64_exact`.
+- Provenance/license: NOTICE_Terminus.txt, PROVENANCE_Cyanide_beta5.md,
+  CreditsView updated.
+- 24A435 test: socket carrier, selftest, RemoteCall, NSBar, clean deinit PASS;
+  fresh slide leak PASS. Residual: H13/24A446 pre-init benign KASLR helper
+  remains direct-load (beta-5 clone transport ported for Terminus runtime).

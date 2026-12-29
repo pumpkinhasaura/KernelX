@@ -790,3 +790,4 @@
 "Panic the Device?" = "让设备内核恐慌？";
 "This forces a kernel panic and restarts your device. Unsaved data can be lost." = "这会强制触发内核恐慌并重启设备。未保存的数据可能丢失。";
 "Panic" = "恐慌重启";
+"Terminus profile block missing or invalid — see log" = "缺少 Terminus 配置块或配置无效 — 请查看日志";

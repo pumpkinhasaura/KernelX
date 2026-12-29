@@ -132,6 +132,9 @@ struct CreditsView: View {
                 LinkCreditCell(name: "Zword", description: "Reverse-engineering tooling (Terminus credits)", url: "https://github.com/sai2fast/zword") {
                     LinkCreditIcon(url: "https://github.com/sai2fast.png")
                 }
+                LinkCreditCell(name: "kolbicz", description: "Cyanide-terminus Beta 5 preview — Terminus core integration, 42-bit MTE/socket/RemoteCall fixes (AGPL-3.0)", url: "https://github.com/kolbicz/Cyanide-terminus") {
+                    LinkCreditIcon(url: "https://github.com/kolbicz.png")
+                }
                 LinkCreditCell(name: "Alfie CG", description: "libgrabkernel2 (Terminus/Cyanide credits)", url: "https://github.com/alfiecg24") {
                     LinkCreditIcon(url: "https://github.com/alfiecg24.png")
                 }

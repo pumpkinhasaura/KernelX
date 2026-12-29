@@ -20,6 +20,10 @@ struct CyanideHomeTweaksView: View {
                         .disabled(!mgr.vfsready && !mgr.sbxready)
                     NavigationLink("SBCustomizer Extras", destination: SBCustomizerExtrasView(mgr: mgr))
                         .disabled(!mgr.rcready)
+                    NavigationLink("Hide Dock Background", destination: HideDockBackgroundView(mgr: mgr))
+                        .disabled(!mgr.rcready)
+                    NavigationLink("Hide Page Dots", destination: HidePageDotsView(mgr: mgr))
+                        .disabled(!mgr.rcready)
                 }
 
                 Section(header: HeaderLabel(text: "SpringBoard", icon: "square.grid.3x3")) {

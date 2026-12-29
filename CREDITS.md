@@ -16,7 +16,8 @@ Affero General Public License v3.0 (see `LICENSE`).
 |---|---|---|
 | lara / lara-f2 | rooootdev, Ping-2o | AGPL-3.0 |
 | Tweaks feature pages (`Tweaks/`, ported from WorkTweaks) | adnan120hz and contributors (https://github.com/adnan120hz/WorkTweaks) | AGPL-3.0 |
-| Cyanide tweak ports | kolbicz/Cyanide, d1y/cyanide-ios | AGPL-3.0 |
+| Cyanide tweak ports (updated to Terminus beta-5) | kolbicz/Cyanide, d1y/cyanide-ios | AGPL-3.0 |
+| Parallax / AirDrop for Everyone setting names | huamidev/Facet (GPL-3.0), leminlimez/Nugget | GPL-3.0 / MIT |
 | Feature Flags browser and editor | RomashkaTea/ios-flagflipper (https://github.com/RomashkaTea/ios-flagflipper) | AGPL-3.0 |
 | Feature Flag presets and batch preset writer | Chromitsune/ios-flagflipper fork (https://github.com/Chromitsune/ios-flagflipper) | AGPL-3.0 |
 | TweakCore package manager, watcher, `.deb` installer, path shims and TweakCore Terminus stack | nyushagn12/Hvrizxn (https://github.com/nyushagn12/Hvrizxn) | GPL-3.0 |

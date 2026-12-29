@@ -10,6 +10,7 @@ import Foundation
 import Darwin
 import notify
 import UIKit
+import QuartzCore
 import WebKit
 
 private func loadMutablePropertyListDictionary(from url: URL) throws -> NSMutableDictionary {
@@ -52,6 +53,14 @@ private func clearImmutableForOverwriteIfNeeded(path: String) -> String? {
 
 final class laramgr: ObservableObject {
     @Published var log: String = ""
+    // Throttled/batched log + progress pipeline (background -> main UI).
+    private let pendingLogLock = NSLock()
+    private var pendingLogLines: [String] = []
+    private var logFlushScheduled = false
+    private var lastProgressUI: Double = 0.0
+    private var lastStatusUI: String = ""
+    private var lastProgressDispatch: CFTimeInterval = 0.0
+    private var rcInitSeq: Int = 0
     @Published var hasOffsets: Bool = false
     @Published var dsrunning: Bool = false
     @Published var dsready: Bool = false
@@ -163,20 +172,29 @@ final class laramgr: ObservableObject {
                 print("(ds) \(message)")
                 fflush(stdout)
             }
-            DispatchQueue.main.async {
-                laramgr.shared.logmsg("(ds) \(message)")
-            }
+            laramgr.shared.enqueueLog("(ds) \(message)")
         }
         ds_set_progress_callback { progress in
+            let now = CACurrentMediaTime()
+            let mgr = laramgr.shared
+            guard progress - mgr.lastProgressUI >= 0.01 || progress >= 0.99 ||
+                  now - mgr.lastProgressDispatch >= 0.10 else { return }
+            mgr.lastProgressUI = progress
+            mgr.lastProgressDispatch = now
             DispatchQueue.main.async {
-                laramgr.shared.dsprogress = progress
+                if abs(mgr.dsprogress - progress) >= 0.005 || progress >= 0.99 {
+                    mgr.dsprogress = progress
+                }
             }
         }
         ds_set_status_callback { statusCStr in
             guard let statusCStr else { return }
-            let status = String(cString: statusCStr)
+            let status = localizedStatus(String(cString: statusCStr))
+            let mgr = laramgr.shared
+            guard status != mgr.lastStatusUI else { return }
+            mgr.lastStatusUI = status
             DispatchQueue.main.async {
-                laramgr.shared.dsstatus = localizedStatus(status)
+                if mgr.dsstatus != status { mgr.dsstatus = status }
             }
         }
         
@@ -238,11 +256,50 @@ final class laramgr: ObservableObject {
         logmsg("(ds) cancel requested")
     }
 
-    func logmsg(_ message: String) {
-        DispatchQueue.main.async {
-            self.log += message + "\n"
-            globallogger.log(message)
+    private static let recentLogLimit = 32_768
+
+    // Main-thread only (called from flushLogs).
+    func appendLog(_ message: String) {
+        log += message + "\n"
+        if log.count > Self.recentLogLimit * 2 {
+            let target = log.count - Self.recentLogLimit
+            let cut = log.index(log.startIndex, offsetBy: target)
+            // Prefer the next line boundary so partial lines are not shown.
+            if let newline = log[cut...].firstIndex(of: "\n") {
+                log = String(log[log.index(after: newline)...])
+            } else {
+                log = String(log[cut...])
+            }
         }
+    }
+
+    func enqueueLog(_ message: String) {
+        pendingLogLock.lock()
+        pendingLogLines.append(message)
+        let schedule = !logFlushScheduled
+        if schedule { logFlushScheduled = true }
+        pendingLogLock.unlock()
+        if schedule {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+                self?.flushLogs()
+            }
+        }
+    }
+
+    private func flushLogs() {
+        pendingLogLock.lock()
+        let lines = pendingLogLines
+        pendingLogLines.removeAll(keepingCapacity: true)
+        logFlushScheduled = false
+        pendingLogLock.unlock()
+        guard !lines.isEmpty else { return }
+        let joined = lines.joined(separator: "\n")
+        self.appendLog(joined)
+        globallogger.logBatch(lines)
+    }
+
+    func logmsg(_ message: String) {
+        enqueueLog(message)
     }
     
     func kread64(address: UInt64) -> UInt64 {
@@ -1047,13 +1104,36 @@ final class laramgr: ObservableObject {
         
         rcrunning = true
         rcLastError = nil
+        rcInitSeq += 1
+        let initSeq = rcInitSeq
         let generation = lifecycleGeneration
         logmsg("initializing remote call on \(process)...")
+        // Watchdog: UI must never stay "Running..." forever if a target/MTE
+        // wait stalls in RemoteCall init.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20.0) { [weak self] in
+            guard let self else { return }
+            guard self.rcrunning && self.rcInitSeq == initSeq && !self.rcready else { return }
+            self.rcInitSeq += 1
+            self.rcrunning = false
+            self.rcLastError = "RemoteCall init timed out after 20s"
+            self.logmsg("remote call init timed out after 20s on \(process) (generation \(generation))")
+            completion?(false)
+        }
         
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let proc = RemoteCall(process: process, useMigFilterBypass: migbypass)
             DispatchQueue.main.async {
                 guard let self = self else { return }
+                if self.rcInitSeq != initSeq {
+                    self.logmsg("remote call init finished after timeout/supersede; discarding")
+                    if let proc {
+                        self.cleanupQueue.async {
+                            cy_clear_external_proc()
+                            proc.destroy()
+                        }
+                    }
+                    return
+                }
                 if self.lifecycleGeneration != generation || self.lifecycleTeardownInFlight {
                     self.logmsg("remote call init finished after lifecycle teardown; discarding")
                     self.rcrunning = false

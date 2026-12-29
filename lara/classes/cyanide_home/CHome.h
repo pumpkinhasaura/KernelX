@@ -29,6 +29,8 @@ typedef enum {
     CHTweakBacklightFade,
     CHTweakDoubleTapLock,
     CHTweakDragCoefficient,
+    CHTweakDockBackground,
+    CHTweakPageDots,
     CHTweakCount
 } CHTweak;
 
@@ -91,6 +93,10 @@ bool ch_layout_restore_in_session(void);
 bool ch_disable_app_library(void);
 bool ch_disable_icon_fly_in(void);
 bool ch_hide_new_app_dots(void);
+bool ch_hide_dock_background(void);
+bool ch_restore_dock_background_glass(void);
+bool ch_hide_page_dots(void);
+bool ch_restore_page_dots_visibility(void);
 bool ch_zero_wake_animation(void);
 bool ch_zero_backlight_fade(void);
 bool ch_double_tap_to_lock(void);

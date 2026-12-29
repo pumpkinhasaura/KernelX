@@ -33,6 +33,7 @@ int ch_ios_major_version(void)
 static NSString *const kCHJournalKey = @"LaraCHUndo";
 static NSString *const kCHTweakNames[CHTweakCount] = {
     @"applib", @"flyin", @"dots", @"wake", @"backlight", @"doubletap", @"drag",
+    @"dockbg", @"pagedots",
 };
 static int g_ds_journal_tweak = -1;
 
@@ -413,6 +414,10 @@ bool ch_tweak_undo(CHTweak tweak)
 
     if (tweak == CHTweakDoubleTapLock) {
         ch_remove_double_tap_to_lock();
+    } else if (tweak == CHTweakDockBackground && entries.count) {
+        ch_restore_dock_background_glass();
+    } else if (tweak == CHTweakPageDots && entries.count) {
+        ch_restore_page_dots_visibility();
     } else if (tweak == CHTweakAppLibrary && restored > 0) {
         uint64_t clsIC = r_class("SBIconController");
         uint64_t ctrl = r_is_objc_ptr(clsIC) ? r_msg2(clsIC, "sharedInstance", 0, 0, 0, 0) : 0;

@@ -241,6 +241,12 @@ struct lara: App {
                                             let pid = mgr.rccall(name: "getpid")
                                             print("[holdrc] remote getpid=\(pid); holding for background/SIGKILL test")
                                             fflush(stdout)
+                                            if CommandLine.arguments.contains("-holdrcbg") {
+                                                mgr.suspendForBackground {
+                                                    print("[holdrcbg] suspended; carrier restored; ready for SIGKILL test")
+                                                    fflush(stdout)
+                                                }
+                                            }
                                         }
                                     }
                                     return

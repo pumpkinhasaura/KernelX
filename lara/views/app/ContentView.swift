@@ -235,6 +235,31 @@ struct ContentView: View {
                         })
                         .disabled(!mgr.hasOffsets || !mgr.dsready || mgr.vfsrunning || mgr.sbxrunning || (mgr.vfsready && mgr.sbxready))
                     }
+                    // VFS-only path for A19 MTE devices / Font Overwrite:
+                    // separate row so the two buttons never render as one
+                    // combined "Initialize System Font Overwrite" label.
+                    LabeledContent(content: {
+                        if mgr.vfsready {
+                            Image(systemName: "checkmark.circle")
+                        } else if mgr.vfsrunning {
+                            HStack {
+                                Text("Running...")
+                                ProgressView()
+                            }
+                        } else if mgr.vfsattempted && mgr.vfsfailed {
+                            Image(systemName: "xmark.circle")
+                        }
+                    }) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Button(L("Font Overwrite")) {
+                                mgr.vfsinit()
+                            }
+                            .disabled(!mgr.hasOffsets || !mgr.dsready || mgr.vfsrunning || mgr.sbxrunning || mgr.vfsready)
+                            Text(L("VFS only (skips sandbox escape)"))
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                    }
                 }
                 
                 // initalize vfs

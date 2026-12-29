@@ -790,3 +790,4 @@
 "Panic the Device?" = "Panic the Device?";
 "This forces a kernel panic and restarts your device. Unsaved data can be lost." = "This forces a kernel panic and restarts your device. Unsaved data can be lost.";
 "Panic" = "Panic";
+"Terminus profile block missing or invalid — see log" = "Terminus profile block missing or invalid — see log";

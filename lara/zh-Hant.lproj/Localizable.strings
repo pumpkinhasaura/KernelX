@@ -790,3 +790,4 @@
 "Panic the Device?" = "讓裝置核心恐慌？";
 "This forces a kernel panic and restarts your device. Unsaved data can be lost." = "這會強制觸發核心恐慌並重新開機。未儲存的資料可能遺失。";
 "Panic" = "恐慌重開機";
+"Terminus profile block missing or invalid — see log" = "缺少 Terminus 設定區塊或設定無效 — 請查看日誌";

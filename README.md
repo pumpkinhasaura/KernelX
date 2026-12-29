@@ -38,18 +38,22 @@
 
 * the **lara-f2** kernel stack (fork of [rooootdev/lara](https://github.com/rooootdev/lara)),
   exposed through `lara/kexploit/libkrw.m` and `lara/kexploit/krw_bridge.m`;
-* the real **Terminus** runtime from lara-f2 v1.1.3 (`lara/kexploit/terminus_runtime/`,
-  `terminus_backend.m`, 18 sealed templates in `lara/kexploit/terminus_templates/`);
+* the real **Terminus** runtime from lara-f2 v2.0.4-terminus (`lara/kexploit/terminus_runtime/`,
+  `terminus_backend.m`, the Cyanide beta-5 Terminus core adapted to signed profiles,
+  18 sealed templates in `lara/kexploit/terminus_templates/` plus the benign KASLR templates
+  `lara/kexploit/kaslr_benign*.hwx`);
 * the **Tweaks** feature pages (`Tweaks/`, embedded as `TweaksKit`);
 * a **Feature Flags** browser and editor, a theme system, and the legacy lara tweaks on a
   separate tab.
 
 ### Kernel backends
 
-1. **Terminus engine (default)** — the latest lara-f2 v1.1.3 engine. The signed profile
-   selects the ANE-direct Terminus runtime on 39-bit redirect geometry (host_statistics64
-   copyout read relay, zero/max/exact write carriers, acknowledged bulk session, sealed
-   template validation, ~64 ms proc-walk). Other targets use the lara-f2 v1.1.3 F2 path.
+1. **Terminus engine (default)** — the latest lara-f2 v2.0.4-terminus engine. The signed
+   profile selects the Terminus core: socket carrier on MTE hardware (safe, CPU-mediated
+   accesses that preserve MTE tags), live RemoteCall layout resolver and profile-derived
+   RemoteCall offsets, acknowledged dual-cache bulk RMW session, sealed template validation
+   and KASLR benign leak templates. 39-bit classic targets keep the proven F2 sel0/23-op
+   path, and MTE profile/socket failures fail closed. Other targets use the F2 path.
    Signed offsets profiles come from
    [Ping-2o/ios-offsets-db](https://github.com/Ping-2o/ios-offsets-db), and **every profile is
    bundled in the app** (`lara/other/BundledProfiles.bin`, 10.4 MB):
@@ -128,7 +132,8 @@ Deep dives:
   SpringBoard Customizer, Fluidity, Cylinder — not working yet), Passcode Theme, Apps (Card
   Overwrite, App Decrypt, 3 App Bypass, Unblacklist, JIT Enabler), User Interface (dirtyZero,
   Show Hidden Icons, MobileGestalt, Font Overwrite, SystemColor Patcher), System (VarClean,
-  Custom Overwrite, OTA Updates, Screen Time), Cyanide Ports, DarkBoard (experimental,
+  Custom Overwrite, OTA Updates, Screen Time), Cyanide Ports (including Hide Dock Background,
+  Hide Page Dots and Preference Switches from Cyanide beta-5), DarkBoard (experimental,
   disabled) and Extra Tools.
 * **Tools tab (sliders icon)** — tools that need no kernel exploit: **Partial Restore**
   (Daemons; and Status Bar, OTA Updates, Disable Thermal, Enable Thermal and Disable
@@ -218,7 +223,10 @@ the `build` workflow) builds the app and publishes a stable GitHub release tagge
 * **RomashkaTea** — Feature Flags port from `ios-flagflipper`; Fluidity animation speed.
 * **Chromitsune** — Feature Flag presets and batch preset writer from the `ios-flagflipper` fork.
 * **nyushagn12 / Hvrizxn** — TweakCore rootless `.deb` package manager, watcher daemon, path shims and TweakCore Terminus stack (GPL-3.0).
-* **Cyanide / cyanide-ios** (kolbicz, d1y) — ported tweak logic and UI.
+* **Cyanide / cyanide-ios** (kolbicz, d1y) — ported tweak logic and UI (updated to Cyanide
+  Terminus beta-5: Hide Dock Background, Hide Page Dots, Preference Switches, new Terminus core).
+* **huamidev / Facet** and **leminlimez / Nugget** — setting names for Parallax and AirDrop for
+  Everyone (no code copied; Facet is GPL-3.0).
 * **Cylinder-Reborn / Cylinder** — Ryan Nair (ryannair05), Reed Weichler (rweichler) and
   bundled script contributors; embedded Lua 5.5.1 (Lua.org, PUC-Rio).
 * **opa334** — ChOma, XPF, Dopamine; **Alfie CG** — libgrabkernel2; **Siguza** — libkrw;

@@ -44,6 +44,8 @@ struct CyanideStatusHubView: View {
                         .disabled(!mgr.sbxready)
                     NavigationLink("OTA Updates (Extras)", destination: OTAExtrasView(mgr: mgr))
                         .disabled(!mgr.sbxready && !mgr.vfsready)
+                    NavigationLink("Preference Switches", destination: PreferenceSwitchesView(mgr: mgr))
+                        .disabled(!mgr.sbxready && !mgr.vfsready)
                     NavigationLink("Supervision", destination: SupervisionView(mgr: mgr))
                         .disabled(!mgr.sbxready)
                     NavigationLink("MobileGestalt Extras", destination: MobileGestaltExtrasView(mgr: mgr))
