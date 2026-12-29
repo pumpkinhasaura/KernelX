@@ -7,7 +7,7 @@
 #import <string.h>
 #import <unistd.h>
 #import <dlfcn.h>
-#include "LzmaDec.c"
+#include "LzmaDec.h"
 
 extern char **environ;
 
