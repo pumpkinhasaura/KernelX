@@ -60,8 +60,8 @@ typedef struct {
 } KRWTargetProfile;
 
 FOUNDATION_EXPORT const KRWTargetProfile *_Nullable
-KRWTargetProfileFind(NSString *machine, NSString *build);
+HVKRWTargetProfileFind(NSString *machine, NSString *build);
 
-FOUNDATION_EXPORT NSString *KRWTargetProfileName(const KRWTargetProfile *profile);
+FOUNDATION_EXPORT NSString *HVKRWTargetProfileName(const KRWTargetProfile *profile);
 
 NS_ASSUME_NONNULL_END

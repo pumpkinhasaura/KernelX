@@ -70,7 +70,7 @@
     [TCVirtualFS.shared prepareDirectories:nil];
     NSString *machine = [self sysctlString:"hw.machine"];
     NSString *build = [self sysctlString:"kern.osversion"];
-    const KRWTargetProfile *profile = KRWTargetProfileFind(machine, build);
+    const KRWTargetProfile *profile = HVKRWTargetProfileFind(machine, build);
     if (!profile) {
         if (error) *error = [NSError errorWithDomain:@"TweakCore"
             code:1 userInfo:@{NSLocalizedDescriptionKey:

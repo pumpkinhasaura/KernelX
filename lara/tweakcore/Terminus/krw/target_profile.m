@@ -586,7 +586,7 @@ static const KRWTargetProfile kProfiles[] = {
 
 };
 
-const KRWTargetProfile *KRWTargetProfileFind(NSString *machine,
+const KRWTargetProfile *HVKRWTargetProfileFind(NSString *machine,
                                              NSString *build) {
     for (size_t i = 0; i < sizeof(kProfiles) / sizeof(kProfiles[0]); ++i) {
         const KRWTargetProfile *profile = &kProfiles[i];
@@ -598,6 +598,6 @@ const KRWTargetProfile *KRWTargetProfileFind(NSString *machine,
     return NULL;
 }
 
-NSString *KRWTargetProfileName(const KRWTargetProfile *profile) {
+NSString *HVKRWTargetProfileName(const KRWTargetProfile *profile) {
     return profile ? @(profile->identifier) : @"unsupported";
 }

@@ -1050,14 +1050,14 @@ static void KSLideLogToContext(void *opaque, const char *message) {
                                                attributes:nil
                                                     error:nil];
     NSString *name = [NSString stringWithFormat:@"kernelcache.%@.im4p",
-        KRWTargetProfileName(_profile)];
+        HVKRWTargetProfileName(_profile)];
     return [directory URLByAppendingPathComponent:name];
 }
 
 - (NSString *)bundledKernelcachePath {
     NSArray<NSString *> *names = @[
         [NSString stringWithFormat:@"kernelcache.%@",
-            KRWTargetProfileName(_profile)],
+            HVKRWTargetProfileName(_profile)],
         @"kernelcache",
     ];
     for (NSString *name in names) {
@@ -1125,7 +1125,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         @"schema": @1,
         @"machine": machine,
         @"build": build,
-        @"profile": KRWTargetProfileName(_profile),
+        @"profile": HVKRWTargetProfileName(_profile),
         @"static_base": @(_profile->staticKernelBase),
         @"slide": @(slide),
         @"runtime_base": @(base),
@@ -1354,14 +1354,14 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     self.staged = NO;
     NSString *machine = SysctlString("hw.machine") ?: @"";
     NSString *build = SysctlString("kern.osversion") ?: @"";
-    _profile = KRWTargetProfileFind(machine, build);
+    _profile = HVKRWTargetProfileFind(machine, build);
     if (!_profile) {
         return [self fail:[NSString stringWithFormat:
             @"unsupported exact target %@/%@", machine, build]
                          code:11 error:error];
     }
     [self emit:[NSString stringWithFormat:@"TARGET %@",
-        KRWTargetProfileName(_profile)]];
+        HVKRWTargetProfileName(_profile)]];
     if (![self loadTemplates:error]) return NO;
 
     NSDictionary<NSString *, id> *binding = CurrentBootBinding();
@@ -1374,7 +1374,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     if ([cached[@"schema"] unsignedIntValue] == 1 &&
         [cached[@"machine"] isEqualToString:machine] &&
         [cached[@"build"] isEqualToString:build] &&
-        [cached[@"profile"] isEqualToString:KRWTargetProfileName(_profile)] &&
+        [cached[@"profile"] isEqualToString:HVKRWTargetProfileName(_profile)] &&
         [cached[@"static_base"] unsignedLongLongValue] ==
             _profile->staticKernelBase &&
         BootBindingMatches(cached, binding)) {
@@ -1460,7 +1460,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
 
             [self emit:[NSString stringWithFormat:
                 @"KASLR DISCLOSURE starting (profile=%@, timeout=%us)",
-                KRWTargetProfileName(_profile), timeoutSeconds]];
+                HVKRWTargetProfileName(_profile), timeoutSeconds]];
             _kaslrStartTicks = mach_absolute_time();
             status = kslide_resolve(kernelcachePath.fileSystemRepresentation,
                 writableDirectory.fileSystemRepresentation,
