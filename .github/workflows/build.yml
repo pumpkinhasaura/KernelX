@@ -1,0 +1,129 @@
+name: build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: xcode-27
+
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: setup xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: '27.1'
+
+      - name: show xcode version
+        run: xcodebuild -version
+
+      - name: install ldid
+        run: brew install ldid
+
+      - name: fetch Tweaks static library
+        run: |
+          set -euo pipefail
+          curl -fsSL -o Tweaks/AirliftFFI.xcframework/ios-arm64/libairlift_ffi.a \
+            "https://raw.githubusercontent.com/adnan120hz/aircard-ios/40640c4d827aeab8d798285b57d24fcf6be070d0/AirliftFFI.xcframework/ios-arm64/libairlift_ffi.a"
+          ls -lh Tweaks/AirliftFFI.xcframework/ios-arm64/libairlift_ffi.a
+
+      - name: build
+        run: |
+          set -o pipefail
+          chmod +x scripts/build_ipa.sh
+          ./scripts/build_ipa.sh 2>&1 | tee build.log
+
+      - name: upload build log (on failure)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: |
+            build.log
+            build/xcodebuild.log
+          if-no-files-found: ignore
+
+      - name: upload artifact (PR only)
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernelx-ipa
+          path: |
+            build/KernelX.ipa
+            build/xcodebuild.log
+
+      - name: upload release ipa
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-ipa
+          path: build/KernelX.ipa
+
+
+  release:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: download ipa
+        uses: actions/download-artifact@v4
+        with:
+          name: release-ipa
+          path: build/
+
+      - name: get last 12h commits
+        run: |
+          COMMITS=$(git log --since="12 hours ago" --pretty=format:"- %h %s (%an)")
+          if [ -z "$COMMITS" ]; then
+            COMMITS="no commits in the last 12 hours"
+          fi
+
+          echo "COMMITS<<EOF" >> $GITHUB_ENV
+          echo "$COMMITS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: get app version
+        run: |
+          VERSION=$(awk -F ' = ' '/MARKETING_VERSION/ {print $2; exit}' lara.xcodeproj/project.pbxproj | tr -d ' ;')
+          echo "VERSION=$VERSION" >> $GITHUB_ENV
+
+      - name: write release notes
+        run: |
+          cat <<EOF > release_notes.txt
+          KernelX $VERSION stable release
+
+          Last 12 hours commits:
+
+          ${COMMITS}
+          EOF
+
+      - name: publish stable release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="v$VERSION"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "KernelX $VERSION" --notes-file release_notes.txt --prerelease=false --latest
+          else
+            gh release create "$TAG" --target "$GITHUB_SHA" --title "KernelX $VERSION" --notes-file release_notes.txt --latest
+          fi
+
+          gh release upload "$TAG" build/KernelX.ipa --clobber

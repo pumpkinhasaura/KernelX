@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: README & Documentation
+    url: https://github.com/pumpkinhasaura/KernelX#readme
+    about: Read the README for install steps, supported devices and known issues.
+  - name: Existing Issues
+    url: https://github.com/pumpkinhasaura/KernelX/issues?q=is%3Aissue
+    about: Search open and closed issues before filing a new one.
+  - name: Releases
+    url: https://github.com/pumpkinhasaura/KernelX/releases
+    about: Download the latest KernelX.ipa release.
