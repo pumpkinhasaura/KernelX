@@ -213,7 +213,7 @@ static void KRWAppendLoadJournal(NSString *line) {
 }
 
 
-@interface KRWModelUnloadTicket : NSObject
+@interface HVKRWModelUnloadTicket : NSObject
 @property(nonatomic, strong) id model;
 @property(nonatomic, strong) NSDictionary *options;
 @property(nonatomic, strong) NSData *data;
@@ -223,14 +223,14 @@ static void KRWAppendLoadJournal(NSString *line) {
 @property(nonatomic) BOOL claimed;
 @end
 
-@implementation KRWModelUnloadTicket
+@implementation HVKRWModelUnloadTicket
 @end
 
-@interface KRWModelLoadResult ()
-@property(nonatomic, strong, nullable) KRWModelUnloadTicket *unloadTicket;
+@interface HVKRWModelLoadResult ()
+@property(nonatomic, strong, nullable) HVKRWModelUnloadTicket *unloadTicket;
 @end
 
-@implementation KRWModelLoadResult
+@implementation HVKRWModelLoadResult
 @end
 
 static NSString *KRWErrorChain(NSError *error) {
@@ -428,7 +428,7 @@ static BOOL KRWDirectLoadClonedModel(
     return success;
 }
 
-@interface KRWTransport () {
+@interface HVKRWTransport () {
     void *_framework;
     id _client;
     Class _modelClass;
@@ -454,7 +454,7 @@ static BOOL KRWDirectLoadClonedModel(
 }
 @end
 
-@implementation KRWTransport
+@implementation HVKRWTransport
 
 - (unsigned int)qos {
     return _qos;
@@ -619,7 +619,7 @@ static BOOL KRWDirectLoadClonedModel(
     }
 }
 
-- (void)performUnloadTicket:(KRWModelUnloadTicket *)ticket
+- (void)performUnloadTicket:(HVKRWModelUnloadTicket *)ticket
                      reason:(NSString *)reason {
     @synchronized (ticket) {
         if (ticket.claimed) return;
@@ -679,13 +679,13 @@ static BOOL KRWDirectLoadClonedModel(
     }
 }
 
-- (KRWModelUnloadTicket *)scheduleUnloadModel:(id)model
+- (HVKRWModelUnloadTicket *)scheduleUnloadModel:(id)model
                                       options:(NSDictionary *)options
                                          data:(NSData *)data
                                           url:(NSURL *)url
                                      sequence:(NSUInteger)sequence
                                           tag:(NSString *)tag {
-    KRWModelUnloadTicket *ticket = [KRWModelUnloadTicket new];
+    HVKRWModelUnloadTicket *ticket = [HVKRWModelUnloadTicket new];
     ticket.model = model;
     ticket.options = options;
     ticket.data = data;
@@ -708,7 +708,7 @@ static BOOL KRWDirectLoadClonedModel(
     return ticket;
 }
 
-- (BOOL)acknowledgeObservedLoadResult:(KRWModelLoadResult *)result
+- (BOOL)acknowledgeObservedLoadResult:(HVKRWModelLoadResult *)result
                                 error:(NSError **)error {
     if (!result) {
         if (error) *error = KRWTransportError(13,
@@ -716,7 +716,7 @@ static BOOL KRWDirectLoadClonedModel(
         return NO;
     }
     if (result.programHandle == 0) return YES;
-    KRWModelUnloadTicket *ticket = result.unloadTicket;
+    HVKRWModelUnloadTicket *ticket = result.unloadTicket;
     if (!ticket) {
         if (error) *error = KRWTransportError(13,
             @"loaded ANE result has no unload ticket");
@@ -861,7 +861,7 @@ static BOOL KRWDirectLoadClonedModel(
     return YES;
 }
 
-- (KRWModelLoadResult *)loadH12ClonedModelData:(NSData *)data
+- (HVKRWModelLoadResult *)loadH12ClonedModelData:(NSData *)data
                                             tag:(NSString *)tag
                                           error:(NSError **)error {
     NSString *safeTag = [[tag componentsSeparatedByCharactersInSet:
@@ -1036,7 +1036,7 @@ static BOOL KRWDirectLoadClonedModel(
     static dispatch_once_t timebaseOnce;
     dispatch_once(&timebaseOnce, ^{ mach_timebase_info(&timebase); });
 
-    KRWModelLoadResult *result = [KRWModelLoadResult new];
+    HVKRWModelLoadResult *result = [HVKRWModelLoadResult new];
     result.tag = tag;
     result.modelFilename = packageName;
     result.loaded = loaded;
@@ -1068,7 +1068,7 @@ static BOOL KRWDirectLoadClonedModel(
     return result;
 }
 
-- (KRWModelLoadResult *)loadModelData:(NSData *)data
+- (HVKRWModelLoadResult *)loadModelData:(NSData *)data
                                   tag:(NSString *)tag
                                 error:(NSError **)error {
     NSLock *admissionLock = nil;
@@ -1211,7 +1211,7 @@ static BOOL KRWDirectLoadClonedModel(
             dispatch_once(&timebaseOnce,
                 ^{ mach_timebase_info(&timebase); });
 
-            KRWModelLoadResult *result = [KRWModelLoadResult new];
+            HVKRWModelLoadResult *result = [HVKRWModelLoadResult new];
             result.tag = tag;
             result.modelFilename = filename;
             result.loaded = loaded;

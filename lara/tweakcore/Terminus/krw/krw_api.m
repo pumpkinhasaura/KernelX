@@ -2,7 +2,7 @@
 
 #import <mach/mach_time.h>
 
-static KRWContext *gContext;
+static HVKRWContext *gContext;
 static hvkrw_log_block_t gLogger;
 static NSString *gLastError = @"";
 static const NSTimeInterval KRWDeinitQuiesceTimeout = 180.0;
@@ -193,7 +193,7 @@ int hvkrw_init(hvkrw_log_block_t logger) {
     @try {
         if (logger) gLogger = [logger copy];
         if (!gContext) {
-            gContext = [[KRWContext alloc] initWithLogger:gLogger];
+            gContext = [[HVKRWContext alloc] initWithLogger:gLogger];
         }
 
         NSError *error = nil;

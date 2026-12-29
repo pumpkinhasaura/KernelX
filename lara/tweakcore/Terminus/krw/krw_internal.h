@@ -3,7 +3,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface KRWContext : NSObject
+@interface HVKRWContext : NSObject
 
 @property(nonatomic, readonly) uint64_t slide;
 @property(nonatomic, readonly) uint64_t runtimeKernelBase;
@@ -30,7 +30,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 // Methods used by the serialized C API. They stay out of krw.h so callers
 // cannot accidentally bypass hvkrw_init/hvkrw_kreadbuf/hvkrw_kwritebuf locking.
-@interface KRWContext (InternalAPI)
+@interface HVKRWContext (InternalAPI)
 
 @property(nonatomic, readwrite, getter=isReady) BOOL ready;
 @property(nonatomic, readonly) uint64_t capabilities;
@@ -56,7 +56,7 @@ NS_ASSUME_NONNULL_BEGIN
                            error:(NSError **)error;
 - (BOOL)write64MaxAtAddress:(uint64_t)address
                        value:(uint64_t)value
-                  loadResult:(KRWModelLoadResult * _Nullable * _Nullable)loadResult
+                  loadResult:(HVKRWModelLoadResult * _Nullable * _Nullable)loadResult
                        error:(NSError **)error;
 - (BOOL)write64ExactAtAddress:(uint64_t)address
                          value:(uint64_t)value

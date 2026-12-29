@@ -776,10 +776,10 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
         [left isEqualToData:right];
 }
 
-@interface KRWContext () {
+@interface HVKRWContext () {
     hvkrw_log_block_t _logger;
     NSMutableArray<NSString *> *_transcript;
-    KRWTransport *_transport;
+    HVKRWTransport *_transport;
     NSData *_readTemplate;
     NSData *_writeTemplate;
     NSMutableData *_writeModelScratch;
@@ -874,7 +874,7 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
                    atAddress:(uint64_t)address
                        phase:(NSString *)phase
                        error:(NSError **)error;
-- (void)releaseObservedLoadResult:(nullable KRWModelLoadResult *)result
+- (void)releaseObservedLoadResult:(nullable HVKRWModelLoadResult *)result
                             phase:(NSString *)phase;
 - (BOOL)bulkReadAtAddress:(uint64_t)address
                    output:(void *)output
@@ -904,20 +904,20 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
                         size:(size_t)size
                        error:(NSError **)error;
 - (BOOL)zero64AtAddress:(uint64_t)address
-             loadResult:(KRWModelLoadResult * _Nullable * _Nullable)loadResult
+             loadResult:(HVKRWModelLoadResult * _Nullable * _Nullable)loadResult
                   error:(NSError **)error;
-- (BOOL)acceptsCompletedModelLoad:(KRWModelLoadResult *)result;
+- (BOOL)acceptsCompletedModelLoad:(HVKRWModelLoadResult *)result;
 - (BOOL)bootstrapWrite64AtAddress:(uint64_t)address
                             value:(uint64_t)value
                             error:(NSError **)error;
 - (BOOL)bootstrapWrite64AtAddress:(uint64_t)address
                             value:(uint64_t)value
-                   zeroLoadResult:(KRWModelLoadResult * _Nullable * _Nullable)zeroLoadResult
-                    maxLoadResult:(KRWModelLoadResult * _Nullable * _Nullable)maxLoadResult
+                   zeroLoadResult:(HVKRWModelLoadResult * _Nullable * _Nullable)zeroLoadResult
+                    maxLoadResult:(HVKRWModelLoadResult * _Nullable * _Nullable)maxLoadResult
                             error:(NSError **)error;
 - (BOOL)write64MaxAtAddress:(uint64_t)address
                        value:(uint64_t)value
-                  loadResult:(KRWModelLoadResult * _Nullable * _Nullable)loadResult
+                  loadResult:(HVKRWModelLoadResult * _Nullable * _Nullable)loadResult
                        error:(NSError **)error;
 - (BOOL)bootstrapRead64AtAddress:(uint64_t)address
                             value:(uint64_t *)value
@@ -935,7 +935,7 @@ static BOOL RelayBytesEqual(NSData *left, NSData *right,
 static void KSLideLogToContext(void *opaque, const char *message) {
     if (!opaque || !message || !*message) return;
     @autoreleasepool {
-        KRWContext *context = (__bridge KRWContext *)opaque;
+        HVKRWContext *context = (__bridge HVKRWContext *)opaque;
         NSString *text = [NSString stringWithUTF8String:message];
         if (!text.length) return;
         for (NSString *line in [text componentsSeparatedByCharactersInSet:
@@ -950,7 +950,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     }
 }
 
-@implementation KRWContext
+@implementation HVKRWContext
 
 #pragma mark - Lifecycle and profile
 
@@ -961,7 +961,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         _transcript = [NSMutableArray array];
         _socketCarrierFDs[0] = -1;
         _socketCarrierFDs[1] = -1;
-        _transport = [KRWTransport new];
+        _transport = [HVKRWTransport new];
         _lastError = @"";
         _runID = NSUUID.UUID.UUIDString;
         _maxWriteValueSlotMask = 1;
@@ -2316,13 +2316,13 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     return YES;
 }
 
-- (BOOL)acceptsCompletedModelLoad:(KRWModelLoadResult *)result {
+- (BOOL)acceptsCompletedModelLoad:(HVKRWModelLoadResult *)result {
     return ProfileAcceptsCompletedModelLoad(_profile) && result &&
         !result.exceptionRaised && result.loaded &&
         result.programHandle != 0 && !result.loadError;
 }
 
-- (BOOL)expectedFailResult:(KRWModelLoadResult *)result
+- (BOOL)expectedFailResult:(HVKRWModelLoadResult *)result
                         op:(NSString *)op
                      error:(NSError **)error {
     NSNumber *underlying = [result.loadError.userInfo[@"_ANEErrorUnderlyingStatus"]
@@ -2415,7 +2415,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
 }
 
 - (BOOL)zero64AtAddress:(uint64_t)address
-             loadResult:(KRWModelLoadResult * _Nullable * _Nullable)loadResult
+             loadResult:(HVKRWModelLoadResult * _Nullable * _Nullable)loadResult
                   error:(NSError **)error {
     if (loadResult) *loadResult = nil;
     if (![self validateAlignedWriteAddress:address error:error]) return NO;
@@ -2492,7 +2492,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     }
     uint64_t operationStart = mach_absolute_time();
     [self emit:[NSString stringWithFormat:@"zero64 begin target=%@", Hex64(address)]];
-    KRWModelLoadResult *result = [_transport loadModelData:model
+    HVKRWModelLoadResult *result = [_transport loadModelData:model
         tag:[NSString stringWithFormat:@"zero-%016llx", address] error:error];
     if (!result) return [self fail:@"zero64 transport failure" code:25 error:error];
     // The native H12 runtime graph is structurally complete, so the parser
@@ -2523,7 +2523,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
 
 - (BOOL)write64MaxAtAddress:(uint64_t)address
                        value:(uint64_t)value
-                  loadResult:(KRWModelLoadResult * _Nullable * _Nullable)loadResult
+                  loadResult:(HVKRWModelLoadResult * _Nullable * _Nullable)loadResult
                        error:(NSError **)error {
     if (loadResult) *loadResult = nil;
     if (![self validateMaxWriteAddress:address error:error]) return NO;
@@ -2590,7 +2590,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     // where it aborts (libmalloc free-block corruption in write64MaxAtAddress).
     NSString *maxTag = _suppressLogging ? @"maxq" :
         [NSString stringWithFormat:@"max-%016llx-%016llx", address, value];
-    KRWModelLoadResult *result = [_transport loadModelData:model
+    HVKRWModelLoadResult *result = [_transport loadModelData:model
         tag:maxTag
         error:error];
     if (!result) return [self fail:@"write64_max transport failure" code:27 error:error];
@@ -2621,8 +2621,8 @@ static void KSLideLogToContext(void *opaque, const char *message) {
 
 - (BOOL)bootstrapWrite64AtAddress:(uint64_t)address
                             value:(uint64_t)value
-                   zeroLoadResult:(KRWModelLoadResult * _Nullable * _Nullable)zeroLoadResult
-                    maxLoadResult:(KRWModelLoadResult * _Nullable * _Nullable)maxLoadResult
+                   zeroLoadResult:(HVKRWModelLoadResult * _Nullable * _Nullable)zeroLoadResult
+                    maxLoadResult:(HVKRWModelLoadResult * _Nullable * _Nullable)maxLoadResult
                             error:(NSError **)error {
     if (zeroLoadResult) *zeroLoadResult = nil;
     if (maxLoadResult) *maxLoadResult = nil;
@@ -3196,7 +3196,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         Hex64(address), Hex64(value), 97, 98, 103, 104,
         callerProcedureLowPlane, callerProcedureHighPlane, literalOneProbe]];
     uint64_t carrierStart = mach_absolute_time();
-    KRWModelLoadResult *result = [_transport loadModelData:model
+    HVKRWModelLoadResult *result = [_transport loadModelData:model
         tag:[NSString stringWithFormat:@"exact-%016llx-%016llx",
             address, value] error:error];
     [self emit:[NSString stringWithFormat:
@@ -3625,7 +3625,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     uint64_t preflightMs = ElapsedMilliseconds(preflightStart);
     NSError *transportError = nil;
     uint64_t carrierStart = mach_absolute_time();
-    KRWModelLoadResult *result = [_transport loadModelData:model
+    HVKRWModelLoadResult *result = [_transport loadModelData:model
         tag:[NSString stringWithFormat:@"read-%016llx", address]
         error:&transportError];
     uint64_t carrierMs = ElapsedMilliseconds(carrierStart);
@@ -4051,8 +4051,8 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     }
 
     _bulkReadAckPointerUncertain = YES;
-    KRWModelLoadResult *ackZeroResult = nil;
-    KRWModelLoadResult *ackMaxResult = nil;
+    HVKRWModelLoadResult *ackZeroResult = nil;
+    HVKRWModelLoadResult *ackMaxResult = nil;
     BOOL redirected = NO;
     if (UsesComposedExactWrite(_profile) && _profile->zeroMapCount == 1) {
         // H12's carrier returns only after both stores are visible, so its
@@ -4234,7 +4234,7 @@ static void KSLideLogToContext(void *opaque, const char *message) {
         Hex64(value), Hex64(observed)] code:85 error:error];
 }
 
-- (void)releaseObservedLoadResult:(KRWModelLoadResult *)result
+- (void)releaseObservedLoadResult:(HVKRWModelLoadResult *)result
                             phase:(NSString *)phase {
     if (!result || result.programHandle == 0) return;
     NSError *releaseError = nil;
@@ -4265,8 +4265,8 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     _bulkReadPointerUncertain = YES;
     BOOL issued = NO;
     NSString *route = nil;
-    KRWModelLoadResult *zeroResult = nil;
-    KRWModelLoadResult *maxResult = nil;
+    HVKRWModelLoadResult *zeroResult = nil;
+    HVKRWModelLoadResult *maxResult = nil;
     if (monotonic) {
         route = @"monotonic-max";
         issued = [self write64MaxAtAddress:_bulkReadControl + 0x18
@@ -4501,8 +4501,8 @@ static void KSLideLogToContext(void *opaque, const char *message) {
 
     uint64_t writeStart = mach_absolute_time();
     NSError *writeError = nil;
-    KRWModelLoadResult *zeroResult = nil;
-    KRWModelLoadResult *maxResult = nil;
+    HVKRWModelLoadResult *zeroResult = nil;
+    HVKRWModelLoadResult *maxResult = nil;
     NSString *route = nil;
     BOOL issued = NO;
     const BOOL h12DirectZero = _profile->hwxCPUSubtype == 3 &&
@@ -4545,8 +4545,8 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     // A rejected or early-returning carrier can still publish a store. Put
     // the exact value observed on entry back and prove the rollback.
     NSError *rollbackError = nil;
-    KRWModelLoadResult *rollbackZero = nil;
-    KRWModelLoadResult *rollbackMax = nil;
+    HVKRWModelLoadResult *rollbackZero = nil;
+    HVKRWModelLoadResult *rollbackMax = nil;
     BOOL rollbackIssued = NO;
     const BOOL h12RollbackZero = _profile->hwxCPUSubtype == 3 &&
         _profile->zeroMapCount == 1 && baseline == 0;
@@ -5914,8 +5914,8 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     }
 
     BOOL ackRestored = YES;
-    KRWModelLoadResult *ackRestoreZero = nil;
-    KRWModelLoadResult *ackRestoreMax = nil;
+    HVKRWModelLoadResult *ackRestoreZero = nil;
+    HVKRWModelLoadResult *ackRestoreMax = nil;
     if (_bulkReadAckPointerUncertain ||
         _bulkReadAckCurrentData != _bulkReadAckOriginalData) {
         const BOOL monotonic = !_bulkReadAckPointerUncertain &&
@@ -5963,8 +5963,8 @@ static void KSLideLogToContext(void *opaque, const char *message) {
 
     kern_return_t hostReturn = KERN_FAILURE;
     mach_msg_type_number_t hostCount = 0;
-    KRWModelLoadResult *ackCurrentResult = nil;
-    KRWModelLoadResult *ackLastResult = nil;
+    HVKRWModelLoadResult *ackCurrentResult = nil;
+    HVKRWModelLoadResult *ackLastResult = nil;
     NSError *ackCurrentError = nil;
     NSError *ackLastError = nil;
     BOOL resetAckCurrent = [self zero64AtAddress:_bulkReadAckControl + 8
@@ -5995,8 +5995,8 @@ static void KSLideLogToContext(void *opaque, const char *message) {
     [self releaseObservedLoadResult:ackLastResult
                               phase:@"ack-rearm-last"];
 
-    KRWModelLoadResult *currentResult = nil;
-    KRWModelLoadResult *lastResult = nil;
+    HVKRWModelLoadResult *currentResult = nil;
+    HVKRWModelLoadResult *lastResult = nil;
     NSError *currentError = nil;
     NSError *lastError = nil;
     BOOL resetCurrent = [self zero64AtAddress:_bulkReadControl + 8

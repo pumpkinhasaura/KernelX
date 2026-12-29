@@ -2,7 +2,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-@interface KRWModelLoadResult : NSObject
+@interface HVKRWModelLoadResult : NSObject
 @property(nonatomic) BOOL loaded;
 @property(nonatomic) BOOL exceptionRaised;
 @property(nonatomic) uint64_t programHandle;
@@ -15,15 +15,15 @@ NS_ASSUME_NONNULL_BEGIN
 @property(nonatomic, strong, nullable) NSError *loadError;
 @end
 
-@interface KRWTransport : NSObject
+@interface HVKRWTransport : NSObject
 
 @property(nonatomic, readonly) unsigned int qos;
 
 - (BOOL)startWithError:(NSError **)error;
-- (nullable KRWModelLoadResult *)loadModelData:(NSData *)data
+- (nullable HVKRWModelLoadResult *)loadModelData:(NSData *)data
                                            tag:(NSString *)tag
                                          error:(NSError **)error;
-- (BOOL)acknowledgeObservedLoadResult:(KRWModelLoadResult *)result
+- (BOOL)acknowledgeObservedLoadResult:(HVKRWModelLoadResult *)result
                                 error:(NSError **)error;
 - (void)beginBufferedJournal;
 - (void)endBufferedJournal;

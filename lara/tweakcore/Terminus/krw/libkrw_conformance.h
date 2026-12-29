@@ -9,7 +9,7 @@ typedef BOOL (^hvkrw_write64_block_t)(uint64_t address,
 /// Runs a libkrw-style conformance sequence against a temporary, real kernel
 /// heap allocation owned by a Mach receive right. This is intentionally
 /// exact-build gated; every kernel layout constant is verified from the
-/// matching IDA DB. The direct qword writer is supplied by KRWContext so the
+/// matching IDA DB. The direct qword writer is supplied by HVKRWContext so the
 /// receive-queue limit can be verified through mach_port_get_attributes while
 /// the complete neighboring qword is preserved and restored exactly.
 FOUNDATION_EXPORT BOOL KRWRunLibKRWConformance(
