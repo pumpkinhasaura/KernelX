@@ -76,16 +76,19 @@ enum FlagStorage {
         guard mgr.vfsready else { throw FlagError("Kernel file access is not ready") }
         let parent = (path as NSString).deletingLastPathComponent
         let name = (path as NSString).lastPathComponent
-        guard let list = entries(parent, mgr: mgr), list.contains(where: { $0.name == name && !$0.isDir }) else {
-            return nil
+        let listed = entries(parent, mgr: mgr)?.contains(where: { $0.name == name && !$0.isDir }) ?? false
+        // Read the file directly instead of trusting the kernel file-size cache.
+        // vnode size can be stale after a rename or kernel overwrite.
+        if let data = mgr.vfsread(path: path, maxSize: maxFileSize + 1) {
+            guard data.count <= maxFileSize else {
+                throw FlagError("Feature flag plist has an unexpected size at \(path)")
+            }
+            return data
         }
-        guard let data = mgr.vfsread(path: path, maxSize: maxFileSize) else {
+        if listed {
             throw FlagError("Could not read \(path) through the kernel")
         }
-        guard data.count <= maxFileSize else {
-            throw FlagError("Feature flag plist has an unexpected size at \(path)")
-        }
-        return data
+        return nil
     }
 
     static func readOverrides(mgr: laramgr) throws -> [String: Data] {

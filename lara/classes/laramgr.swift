@@ -717,9 +717,7 @@ final class laramgr: ObservableObject {
     
     func vfsread(path: String, maxSize: Int = 512 * 1024) -> Data? {
         guard vfsready else { return nil }
-        let fsz = vfs_filesize(path)
-        if fsz <= 0 { return nil }
-        let toRead = min(Int(fsz), maxSize)
+        let toRead = max(1, maxSize)
         var buf = [UInt8](repeating: 0, count: toRead)
         let n = vfs_read(path, &buf, toRead, 0)
         if n <= 0 { return nil }
