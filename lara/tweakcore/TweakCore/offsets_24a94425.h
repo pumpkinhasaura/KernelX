@@ -298,32 +298,92 @@ static inline int KRWDuoSystemValueEquals(const char *name,
     return strcmp(value, expected) == 0;
 }
 
+/* iOS 27.0 (24A437) and its release candidate (24A435) carry the same kernel
+ * as 27.0.1 (24A446) on these phones (same alias table as lara-f2). */
+static inline int KRWDuoBuildAliasesToA446(const char *machine)
+{
+    if (strcmp(machine, "iPhone14,2") == 0 ||
+        strcmp(machine, "iPhone14,3") == 0 ||
+        strcmp(machine, "iPhone14,4") == 0 ||
+        strcmp(machine, "iPhone14,5") == 0 ||
+        strcmp(machine, "iPhone14,6") == 0 ||
+        strcmp(machine, "iPhone14,7") == 0 ||
+        strcmp(machine, "iPhone14,8") == 0 ||
+        strcmp(machine, "iPhone15,2") == 0 ||
+        strcmp(machine, "iPhone15,3") == 0 ||
+        strcmp(machine, "iPhone15,4") == 0 ||
+        strcmp(machine, "iPhone15,5") == 0 ||
+        strcmp(machine, "iPhone16,1") == 0 ||
+        strcmp(machine, "iPhone16,2") == 0 ||
+        strcmp(machine, "iPhone17,1") == 0 ||
+        strcmp(machine, "iPhone17,2") == 0 ||
+        strcmp(machine, "iPhone17,3") == 0 ||
+        strcmp(machine, "iPhone17,4") == 0 ||
+        strcmp(machine, "iPhone17,5") == 0 ||
+        strcmp(machine, "iPhone18,1") == 0 ||
+        strcmp(machine, "iPhone18,2") == 0 ||
+        strcmp(machine, "iPhone18,3") == 0 ||
+        strcmp(machine, "iPhone18,4") == 0 ||
+        strcmp(machine, "iPhone18,5") == 0) {
+        return 1;
+    }
+    if (strcmp(machine, "iPhone19,2") == 0 ||
+        strcmp(machine, "iPhone19,3") == 0 ||
+        strcmp(machine, "iPhone19,7") == 0) {
+        return KRWDuoSystemValueEquals("kern.osversion", "24A437");
+    }
+    return 0;
+}
+
+/* True when the live build is `expected`, or when iOS 27.0/27.0 RC on this
+ * phone uses the same kernel and offsets as 27.0.1 (24A446). */
+static inline int KRWDuoBuildMatches(const char *machine, const char *expected)
+{
+    if (KRWDuoSystemValueEquals("kern.osversion", expected)) return 1;
+    if (strcmp(expected, "24A446") == 0 &&
+        (KRWDuoSystemValueEquals("kern.osversion", "24A435") ||
+         KRWDuoSystemValueEquals("kern.osversion", "24A437"))) {
+        return KRWDuoBuildAliasesToA446(machine);
+    }
+    return 0;
+}
+
 static inline KRWDuoRemoteCallTarget KRWDuoRemoteCallCurrentTarget(void)
 {
     static dispatch_once_t once;
     static KRWDuoRemoteCallTarget target;
     dispatch_once(&once, ^{
-        if (KRWDuoSystemValueEquals("hw.machine", "iPhone19,4") &&
+        char machine[64] = {0};
+        size_t machineSize = sizeof(machine);
+        if (sysctlbyname("hw.machine", machine, &machineSize, NULL, 0) != 0 ||
+            machineSize == 0) {
+            target = KRWDuoRemoteCallTargetUnsupported;
+            return;
+        }
+        machine[sizeof(machine) - 1] = '\0';
+        if (strcmp(machine, "iPhone19,4") == 0 &&
             (KRWDuoSystemValueEquals("kern.osversion", "24A94425") ||
              KRWDuoSystemValueEquals("kern.osversion", "24A94232"))) {
             // The factory-preinstalled 24A94232 build shares the same
             // xnu-13432.2.10~176 kernel and arm64e.x1 layout as 24A94425.
             target = KRWDuoRemoteCallTarget24A94425;
-        } else if (KRWDuoSystemValueEquals("hw.machine", "iPhone19,2") &&
-                   KRWDuoSystemValueEquals("kern.osversion", "24A446")) {
+        } else if (strcmp(machine, "iPhone19,2") == 0 &&
+                   KRWDuoBuildMatches(machine, "24A446")) {
             target = KRWDuoRemoteCallTarget24A446;
-        } else if ((KRWDuoSystemValueEquals("hw.machine", "iPhone18,1") ||
-                    KRWDuoSystemValueEquals("hw.machine", "iPhone18,2")) &&
-                   KRWDuoSystemValueEquals("kern.osversion", "24A446")) {
+        } else if ((strcmp(machine, "iPhone18,1") == 0 ||
+                    strcmp(machine, "iPhone18,2") == 0) &&
+                   KRWDuoBuildMatches(machine, "24A446")) {
             target = KRWDuoRemoteCallTarget24A446H18;
-        } else if (KRWDuoSystemValueEquals("hw.machine", "iPhone16,2") &&
-                   KRWDuoSystemValueEquals("kern.osversion", "24A446")) {
+        } else if (strcmp(machine, "iPhone16,2") == 0 &&
+                   KRWDuoBuildMatches(machine, "24A446")) {
             target = KRWDuoRemoteCallTarget24A446H18Phone16;
-        } else if (KRWDuoSystemValueEquals("hw.machine", "iPhone14,2") &&
-                   KRWDuoSystemValueEquals("kern.osversion", "24A446")) {
+        } else if ((strcmp(machine, "iPhone14,2") == 0 ||
+                    strcmp(machine, "iPhone14,3") == 0) &&
+                   KRWDuoBuildMatches(machine, "24A446")) {
+            // iPhone14,3 (13 Pro Max) shares the 13 Pro kernel and offsets.
             target = KRWDuoRemoteCallTarget24A446A15;
-        } else if (KRWDuoSystemValueEquals("hw.machine", "iPhone12,3") &&
-                   KRWDuoSystemValueEquals("kern.osversion", "24B156")) {
+        } else if (strcmp(machine, "iPhone12,3") == 0 &&
+                   KRWDuoBuildMatches(machine, "24B156")) {
             target = KRWDuoRemoteCallTarget24B156A13;
         } else {
             target = KRWDuoRemoteCallTargetUnsupported;

@@ -61,10 +61,11 @@ struct FeatureFlagsView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("Add Flag", systemImage: "plus") { showingAddFlag = true }
-                    .disabled(!accessReady || store.isBusy || store.needsOwnershipRepair)
+                    .disabled(store.isBusy)
             }
             ToolbarItem(placement: .primaryAction) {
                 Button("Refresh", systemImage: "arrow.clockwise") { store.refresh() }
+                    .disabled(store.isBusy)
             }
         }
         .sheet(isPresented: $showingAddFlag) {
@@ -104,7 +105,7 @@ struct FeatureFlagsView: View {
                     : record.override == .off ? "xmark.circle.fill" : "ellipsis.circle")
                     .font(.title3)
             }
-            .disabled(!accessReady || store.isBusy || store.needsOwnershipRepair)
+            .disabled(store.isBusy)
         }
         .padding(.vertical, 3)
     }
@@ -237,16 +238,16 @@ struct FlagPresetsView: View {
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("Refresh", systemImage: "arrow.clockwise") { store.refresh() }
+                    .disabled(store.isBusy)
             }
         }
-        .confirmationDialog(
+        .alert(
             pendingPreset?.action == .apply
                 ? "Apply \(pendingPreset?.preset.title ?? "preset")?"
                 : "Revert \(pendingPreset?.preset.title ?? "preset")?",
             isPresented: Binding(
                 get: { pendingPreset != nil },
                 set: { if !$0 { pendingPreset = nil } }),
-            titleVisibility: .visible,
             presenting: pendingPreset
         ) { pending in
             if pending.action == .apply {
@@ -301,7 +302,7 @@ struct FlagPresetsView: View {
                 Spacer(minLength: 4)
                 Text(presetStatus(preset)).font(.caption2).foregroundStyle(.secondary)
             }
-            .disabled(!accessReady || store.isBusy || store.needsOwnershipRepair)
+            .disabled(store.isBusy)
             DisclosureGroup("Flags (\(preset.entries.count))", isExpanded: expansion(preset)) {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(preset.entries, id: \.self) { entry in

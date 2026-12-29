@@ -586,12 +586,54 @@ static const KRWTargetProfile kProfiles[] = {
 
 };
 
+// iOS 27.0 (24A437) and its release candidate (24A435) share the 24A446
+// kernel on these phones. The list matches lara-f2's build alias table.
+static BOOL HVBuildAliasesToA446(const char *machine) {
+    static const char *const kPhones[] = {
+        "iPhone14,2", "iPhone14,3", "iPhone14,4", "iPhone14,5", "iPhone14,6",
+        "iPhone14,7", "iPhone14,8", "iPhone15,2", "iPhone15,3", "iPhone15,4",
+        "iPhone15,5", "iPhone16,1", "iPhone16,2", "iPhone17,1", "iPhone17,2",
+        "iPhone17,3", "iPhone17,4", "iPhone17,5", "iPhone18,1", "iPhone18,2",
+        "iPhone18,3", "iPhone18,4", "iPhone18,5",
+    };
+    for (size_t i = 0; i < sizeof(kPhones) / sizeof(kPhones[0]); ++i) {
+        if (strcmp(machine, kPhones[i]) == 0) return YES;
+    }
+    return NO;
+}
+
+static const char *HVEffectiveBuild(const char *machine, const char *build) {
+    if (strcmp(build, "24A94232") == 0 &&
+        strcmp(machine, "iPhone19,4") == 0) {
+        // Factory 24A94232 has the same kernel as 24A94425.
+        return "24A94425";
+    }
+    const BOOL candidate = strcmp(build, "24A435") == 0 ||
+                           strcmp(build, "24A437") == 0;
+    if (!candidate) return build;
+    if (HVBuildAliasesToA446(machine)) return "24A446";
+    if (strcmp(build, "24A437") == 0 &&
+        (strcmp(machine, "iPhone19,2") == 0 ||
+         strcmp(machine, "iPhone19,3") == 0 ||
+         strcmp(machine, "iPhone19,7") == 0)) {
+        return "24A446";
+    }
+    return build;
+}
+
 const KRWTargetProfile *HVKRWTargetProfileFind(NSString *machine,
                                              NSString *build) {
+    const char *machineC = machine.UTF8String;
+    const char *buildC = build.UTF8String;
+    if (!machineC || !buildC) return NULL;
+    const char *effectiveBuild = HVEffectiveBuild(machineC, buildC);
+    // iPhone14,3 (13 Pro Max) shares the 13 Pro kernel and offsets.
+    const char *profileMachine =
+        strcmp(machineC, "iPhone14,3") == 0 ? "iPhone14,2" : machineC;
     for (size_t i = 0; i < sizeof(kProfiles) / sizeof(kProfiles[0]); ++i) {
         const KRWTargetProfile *profile = &kProfiles[i];
-        if ([machine isEqualToString:@(profile->machine)] &&
-            [build isEqualToString:@(profile->build)]) {
+        if (strcmp(profileMachine, profile->machine) == 0 &&
+            strcmp(effectiveBuild, profile->build) == 0) {
             return profile;
         }
     }

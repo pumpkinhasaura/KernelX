@@ -2,14 +2,23 @@
 //  FlagStore.swift
 //  KernelX
 //
-//  State for the Feature Flags screen. Adapted from FlagFlipper
+//  State and actions for the Feature Flags screen. Adapted from FlagFlipper
 //  (RomashkaTea/ios-flagflipper, AGPL-3.0).
 //
+//  All kernel reads and writes run on a background queue so the screen stays
+//  responsive and every action shows visible feedback.
+//
 
-import Combine
 import Foundation
 
-@MainActor
+private struct FlagSnapshot {
+    let records: [FlagRecord]
+    let overrideFiles: [String: Data]
+    let liveDomainCount: Int
+    let needsRepair: Bool
+    let message: String
+}
+
 final class FlagStore: ObservableObject {
     @Published private(set) var records: [FlagRecord] = []
     @Published private(set) var message = "Loading the feature flag catalog…"
@@ -29,23 +38,23 @@ final class FlagStore: ObservableObject {
     // so only the kernel exploit and VFS need to be ready.
     var isAccessReady: Bool { mgr.dsready && mgr.vfsready }
 
-    func refresh() {
+    private static func loadSnapshot(mgr: laramgr) -> FlagSnapshot {
         do {
+            let accessReady = mgr.dsready && mgr.vfsready
             // Read the live system definitions through the kernel VFS first.
             var loaded = FlagCatalog.load(viaVFS: mgr)
             if loaded.liveCount == 0 {
                 loaded = FlagCatalog.load()
             }
             let definitions = loaded.definitions
-            liveDomainCount = loaded.liveCount
+            let liveDomainCount = loaded.liveCount
 
-            let canReadOverrides = isAccessReady
+            let canReadOverrides = accessReady
             let overrideFiles = canReadOverrides ? try FlagStorage.readOverrides(mgr: mgr) : [:]
             var parsedOverrides: [String: [String: [String: Any]]] = [:]
             for (domain, data) in overrideFiles {
                 parsedOverrides[domain] = try FlagCatalog.parseDomain(data)
             }
-            snapshots = overrideFiles.mapValues { Snapshot(data: $0) }
 
             let allDomains = Set(definitions.keys).union(parsedOverrides.keys)
             var result: [FlagRecord] = []
@@ -71,22 +80,46 @@ final class FlagStore: ObservableObject {
                         isDefinedBySystem: source[name] != nil))
                 }
             }
-            records = result
-            needsOwnershipRepair = FlagStorage.hasOwnershipReceipts
 
+            let needsRepair = FlagStorage.hasOwnershipReceipts
+            let message: String
             if !mgr.dsready || !mgr.vfsready {
                 message = "Kernel read and write is not ready. On the KernelX tab, tap Initialize System first."
-            } else if needsOwnershipRepair {
+            } else if needsRepair {
                 message = "A directory ownership receipt needs repair before any flag can change."
             } else if !canReadOverrides {
                 message = "Catalog loaded. Kernel access to the override directory is not ready."
             } else {
                 message = "\(result.count) flags across \(allDomains.count) domains. Restart affected apps or the device after changing a flag."
             }
+            return FlagSnapshot(records: result, overrideFiles: overrideFiles,
+                                liveDomainCount: liveDomainCount, needsRepair: needsRepair,
+                                message: message)
         } catch {
-            records = []
-            snapshots = [:]
-            message = "Refresh failed: \(error.localizedDescription)"
+            return FlagSnapshot(records: [], overrideFiles: [:], liveDomainCount: 0,
+                                needsRepair: FlagStorage.hasOwnershipReceipts,
+                                message: "Refresh failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// Reload the catalog and override files on a background queue.
+    /// `notice` replaces the normal summary text, so an action result stays visible.
+    func refresh(notice: String? = nil) {
+        guard !isBusy else { return }
+        isBusy = true
+        message = "Refreshing feature flags…"
+        let mgr = self.mgr
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let snapshot = Self.loadSnapshot(mgr: mgr)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.records = snapshot.records
+                self.snapshots = snapshot.overrideFiles.mapValues { Snapshot(data: $0) }
+                self.liveDomainCount = snapshot.liveDomainCount
+                self.needsOwnershipRepair = snapshot.needsRepair
+                self.isBusy = false
+                self.message = notice ?? snapshot.message
+            }
         }
     }
 
@@ -105,17 +138,17 @@ final class FlagStore: ObservableObject {
         let name = id.name
         let mgr = self.mgr
         isBusy = true
+        message = "Writing \(domain)/\(name)…"
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = Result { try FlagStorage.update(id, expected: expected, enabled: enabled, mgr: mgr) }
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.isBusy = false
-                self.refresh()
                 switch result {
                 case .success:
-                    self.message = "\(domain)/\(name): \(enabled.map { $0 ? "forced on" : "forced off" } ?? "using default")."
+                    self.refresh(notice: "\(domain)/\(name): \(enabled.map { $0 ? "forced on" : "forced off" } ?? "using default").")
                 case .failure(let error):
-                    self.message = "Change failed: \(error.localizedDescription)"
+                    self.refresh(notice: "Change failed: \(error.localizedDescription)")
                 }
             }
         }
@@ -148,6 +181,7 @@ final class FlagStore: ObservableObject {
         let expected = snapshots[domain]?.data
         let mgr = self.mgr
         isBusy = true
+        message = "Writing \(domain)/\(name)…"
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = Result {
                 try FlagStorage.update(id, expected: expected, enabled: enabled, mgr: mgr)
@@ -155,12 +189,11 @@ final class FlagStore: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.isBusy = false
-                self.refresh()
                 switch result {
                 case .success:
-                    self.message = "Custom flag \(domain)/\(name): \(enabled ? "forced on" : "forced off")."
+                    self.refresh(notice: "Custom flag \(domain)/\(name): \(enabled ? "forced on" : "forced off").")
                 case .failure(let error):
-                    self.message = "Add failed: \(error.localizedDescription)"
+                    self.refresh(notice: "Add failed: \(error.localizedDescription)")
                 }
             }
         }
@@ -201,17 +234,16 @@ final class FlagStore: ObservableObject {
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.isBusy = false
-                self.refresh()
                 switch result {
                 case .success(let summary):
                     if summary.changedFlags == 0 {
-                        self.message = "\(preset.title): all flags already matched."
+                        self.refresh(notice: "\(preset.title): all flags already matched.")
                     } else {
-                        self.message =
-                            "\(preset.title): \(summary.changedFlags) flag(s) in \(summary.changedDomains) domain(s) updated. Restart affected apps or reboot."
+                        self.refresh(notice:
+                            "\(preset.title): \(summary.changedFlags) flag(s) in \(summary.changedDomains) domain(s) updated. Restart affected apps or reboot.")
                     }
                 case .failure(let error):
-                    self.message = "Preset failed: \(error.localizedDescription)"
+                    self.refresh(notice: "Preset failed: \(error.localizedDescription)")
                 }
             }
         }
@@ -225,17 +257,17 @@ final class FlagStore: ObservableObject {
         }
         let mgr = self.mgr
         isBusy = true
+        message = "Repairing directory ownership…"
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = Result { try FlagStorage.repairOwnership(mgr: mgr) }
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.isBusy = false
-                self.refresh()
                 switch result {
                 case .success:
-                    self.message = "Directory ownership restored."
+                    self.refresh(notice: "Directory ownership restored.")
                 case .failure(let error):
-                    self.message = "Ownership repair failed: \(error.localizedDescription)"
+                    self.refresh(notice: "Ownership repair failed: \(error.localizedDescription)")
                 }
             }
         }

@@ -1,15 +1,11 @@
 #import "TCProcess.h"
 #import "TCKernel.h"
+#import "offsets_24a94425.h"
 
-// iPhone14,2 / 24A446 Terminus profile KPF-derived layout.
+// Process list offsets come from the running device's verified RemoteCall
+// target table, so every profile TweakCore supports can enumerate processes.
 enum { TCProcPIDTBSDINFO = 3 };
 extern int proc_pidinfo(int, int, uint64_t, void *, int);
-
-static const uint64_t kA15Allproc = 0xfffffff00ad74580ULL;
-static const uint32_t kProcPidOffset = 0x60;
-static const uint32_t kProcNameOffset = 0x56d;
-static const uint32_t kProcTaskOffset = 0x768;
-static const uint32_t kProcNextOffset = 0x0;
 
 typedef struct {
     uint32_t flags;
@@ -48,17 +44,22 @@ typedef struct {
     return process;
 }
 
+- (const KRWDuoRemoteCallOffsets *)procOffsets {
+    return KRWDuoRemoteCallOffsetsForCurrentTarget();
+}
+
 - (uint64_t)allprocAddress {
     TCKernel *kernel = TCKernel.shared;
-    if (!kernel.ready) return 0;
-    if (![kernel.profileIdentifier isEqualToString:@"iphone14,2-24A446"])
-        return 0;
-    return kA15Allproc + kernel.kernelSlide;
+    const KRWDuoRemoteCallOffsets *offsets = [self procOffsets];
+    if (!kernel.ready || !offsets || offsets->allproc == 0) return 0;
+    return offsets->allproc + kernel.kernelSlide;
 }
 
 - (NSString *)nameAtProc:(uint64_t)proc {
+    const KRWDuoRemoteCallOffsets *offsets = [self procOffsets];
+    if (!offsets || offsets->proc_name == 0) return @"";
     char name[17] = {0};
-    if (![TCKernel.shared readAddress:proc + kProcNameOffset
+    if (![TCKernel.shared readAddress:proc + offsets->proc_name
                                buffer:name size:sizeof(name) - 1])
         return @"";
     return [NSString stringWithUTF8String:name] ?: @"";
@@ -76,21 +77,22 @@ typedef struct {
 - (NSArray<TCProcessInfo *> *)mobileProcesses {
     NSMutableArray<TCProcessInfo *> *out = [NSMutableArray array];
     TCKernel *kernel = TCKernel.shared;
+    const KRWDuoRemoteCallOffsets *offsets = [self procOffsets];
     uint64_t head = self.allprocAddress;
-    if (!kernel.ready || !head) return out;
+    if (!kernel.ready || !offsets || !head || offsets->proc_pid == 0) return out;
     uint64_t proc = [kernel read64OrZero:head];
     for (unsigned i = 0; proc && i < 4096; ++i) {
-        uint32_t pid = [kernel read32OrZero:proc + kProcPidOffset];
+        uint32_t pid = [kernel read32OrZero:proc + offsets->proc_pid];
         if (pid > 1) {
             TCProcessInfo *info = [TCProcessInfo new];
             info.pid = (pid_t)pid;
             info.procAddress = proc;
-            info.taskAddress = proc + kProcTaskOffset;
+            info.taskAddress = offsets->proc_task ? proc + offsets->proc_task : 0;
             info.name = [self nameAtProc:proc];
             info.uid = [self uidForPID:(pid_t)pid];
             if ([self isAllowedTarget:info]) [out addObject:info];
         }
-        uint64_t next = [kernel read64OrZero:proc + kProcNextOffset];
+        uint64_t next = [kernel read64OrZero:proc + offsets->proc_list_next];
         if (!next || next == proc) break;
         proc = next;
     }
@@ -99,21 +101,22 @@ typedef struct {
 
 - (nullable TCProcessInfo *)processForPID:(pid_t)pid {
     TCKernel *kernel = TCKernel.shared;
+    const KRWDuoRemoteCallOffsets *offsets = [self procOffsets];
     uint64_t head = self.allprocAddress;
-    if (!kernel.ready || !head || pid <= 1) return nil;
+    if (!kernel.ready || !offsets || !head || offsets->proc_pid == 0 || pid <= 1) return nil;
     uint64_t proc = [kernel read64OrZero:head];
     for (unsigned i = 0; proc && i < 4096; ++i) {
-        uint32_t found = [kernel read32OrZero:proc + kProcPidOffset];
+        uint32_t found = [kernel read32OrZero:proc + offsets->proc_pid];
         if ((pid_t)found == pid) {
             TCProcessInfo *info = [TCProcessInfo new];
             info.pid = pid;
             info.procAddress = proc;
-            info.taskAddress = proc + kProcTaskOffset;
+            info.taskAddress = offsets->proc_task ? proc + offsets->proc_task : 0;
             info.name = [self nameAtProc:proc];
             info.uid = [self uidForPID:pid];
             return info;
         }
-        uint64_t next = [kernel read64OrZero:proc + kProcNextOffset];
+        uint64_t next = [kernel read64OrZero:proc + offsets->proc_list_next];
         if (!next || next == proc) break;
         proc = next;
     }
