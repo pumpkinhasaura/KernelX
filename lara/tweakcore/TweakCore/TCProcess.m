@@ -78,7 +78,7 @@ typedef struct {
     TCKernel *kernel = TCKernel.shared;
     uint64_t head = self.allprocAddress;
     if (!kernel.ready || !head) return out;
-    uint64_t proc = kernel.read64OrZero(head);
+    uint64_t proc = [kernel read64OrZero:head];
     for (unsigned i = 0; proc && i < 4096; ++i) {
         uint32_t pid = [kernel read32OrZero:proc + kProcPidOffset];
         if (pid > 1) {
@@ -90,7 +90,7 @@ typedef struct {
             info.uid = [self uidForPID:(pid_t)pid];
             if ([self isAllowedTarget:info]) [out addObject:info];
         }
-        uint64_t next = kernel.read64OrZero(proc + kProcNextOffset);
+        uint64_t next = [kernel read64OrZero:proc + kProcNextOffset];
         if (!next || next == proc) break;
         proc = next;
     }
@@ -101,7 +101,7 @@ typedef struct {
     TCKernel *kernel = TCKernel.shared;
     uint64_t head = self.allprocAddress;
     if (!kernel.ready || !head || pid <= 1) return nil;
-    uint64_t proc = kernel.read64OrZero(head);
+    uint64_t proc = [kernel read64OrZero:head];
     for (unsigned i = 0; proc && i < 4096; ++i) {
         uint32_t found = [kernel read32OrZero:proc + kProcPidOffset];
         if ((pid_t)found == pid) {
@@ -113,7 +113,7 @@ typedef struct {
             info.uid = [self uidForPID:pid];
             return info;
         }
-        uint64_t next = kernel.read64OrZero(proc + kProcNextOffset);
+        uint64_t next = [kernel read64OrZero:proc + kProcNextOffset];
         if (!next || next == proc) break;
         proc = next;
     }
