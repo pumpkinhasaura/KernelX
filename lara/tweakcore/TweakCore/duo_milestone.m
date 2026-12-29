@@ -6524,13 +6524,28 @@ static BOOL RCDisablePlatformTaskPolicy(
 }
 
 static uint64_t RCLocalXPACD(uint64_t value) {
-    __asm__ volatile("xpacd %0" : "+r"(value));
-    return value;
+    uint64_t result = value;
+    __asm__ volatile(
+        "mov x16, %[value]\n"
+        ".long 0xdac147f0\n" /* xpacd x16 */
+        "mov %[value], x16\n"
+        : [value] "+r"(result)
+        :
+        : "x16");
+    return result;
 }
 
 static uint64_t RCLocalPACDA(uint64_t value, uint64_t modifier) {
-    __asm__ volatile("pacda %0, %1" : "+r"(value) : "r"(modifier));
-    return value;
+    uint64_t result = value;
+    __asm__ volatile(
+        "mov x16, %[value]\n"
+        "mov x17, %[modifier]\n"
+        ".long 0xdac10a30\n" /* pacda x16, x17 */
+        "mov %[value], x16\n"
+        : [value] "+r"(result)
+        : [modifier] "r"(modifier)
+        : "x16", "x17");
+    return result;
 }
 
 BOOL hvkrw_duo_ipc_pac_compare(hvkrw_log_block_t logger, NSError **error) {
