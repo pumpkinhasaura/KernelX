@@ -9,6 +9,7 @@
 //  responsive and every action shows visible feedback.
 //
 
+import Combine
 import Foundation
 
 private struct FlagSnapshot {
