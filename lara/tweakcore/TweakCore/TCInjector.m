@@ -174,6 +174,34 @@ static NSError *TCInjectError(NSInteger code, NSString *message) {
     return [self injectDylibAtPath:hook intoPID:sb.pid logBlock:nil error:error];
 }
 
+- (BOOL)registerInstalledApps:(NSError **)error {
+    TCProcessInfo *sb = [TCProcess.shared processNamed:@"SpringBoard"];
+    if (!sb) {
+        if (error) *error = TCInjectError(22, @"SpringBoard is not running");
+        return NO;
+    }
+    NSString *reg = [self shimPathNamed:@"TweakCoreAppReg.dylib"];
+    if (![NSFileManager.defaultManager fileExistsAtPath:reg]) {
+        if (error) *error = TCInjectError(23, @"TweakCore app registration dylib is missing");
+        return NO;
+    }
+    // dlopen does not run constructors again for a dylib that is already
+    // loaded in SpringBoard. Inject a fresh copy for each install so the
+    // registration pass runs every time.
+    NSString *unique = [[reg stringByDeletingLastPathComponent]
+        stringByAppendingPathComponent:[NSString stringWithFormat:
+            @"TweakCoreAppReg-%@.dylib", NSUUID.UUID.UUIDString]];
+    NSError *copyError = nil;
+    if (![NSFileManager.defaultManager copyItemAtPath:reg toPath:unique error:&copyError]) {
+        if (error) *error = TCInjectError(24, copyError.localizedDescription
+            ?: @"could not stage app registration dylib");
+        return NO;
+    }
+    BOOL ok = [self injectDylibAtPath:unique intoPID:sb.pid logBlock:nil error:error];
+    [NSFileManager.defaultManager removeItemAtPath:unique error:nil];
+    return ok;
+}
+
 - (BOOL)tcRespring {
     return [self respringSpringBoard:nil];
 }

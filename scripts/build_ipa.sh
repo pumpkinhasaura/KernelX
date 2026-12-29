@@ -33,9 +33,11 @@ if [ -d "$SHIM_SRC" ]; then
   SHIM_OUT="$APP_PATH/TweakCoreShims"
   mkdir -p "$SHIM_OUT"
   SHIM_SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
-  for name in TweakCorePathShim TweakCoreCompat TweakCoreHook; do
+  for name in TweakCorePathShim TweakCoreCompat TweakCoreHook TweakCoreAppReg; do
+    SHIM_ARC="-fobjc-arc"
+    if [ "$name" = "TweakCoreAppReg" ]; then SHIM_ARC="-fno-objc-arc"; fi
     xcrun --sdk iphoneos clang -arch arm64e -miphoneos-version-min=16.0 \
-      -isysroot "$SHIM_SDK" -dynamiclib -fobjc-arc -O2 \
+      -isysroot "$SHIM_SDK" -dynamiclib $SHIM_ARC -O2 \
       -framework Foundation \
       "$SHIM_SRC/${name}.m" \
       -o "$SHIM_OUT/${name}.dylib"

@@ -186,8 +186,32 @@ static NSString *TCWatcherDispatchCommand(NSString *command) {
         if (!ok) return [NSString stringWithFormat:@"ERR %@",
             error.localizedDescription ?: @"install failed"];
         TCProcessInfo *sb = [TCProcess.shared processNamed:@"SpringBoard"];
-        if (sb) [TCInjector.shared injectRegisteredTweaksIntoPID:sb.pid
-            logBlock:^(NSString *line) { TCTweakCoreWatcherLog(line); } error:nil];
+        if (sb) {
+            [TCInjector.shared ensureSpringBoardHook:nil];
+            [TCInjector.shared injectRegisteredTweaksIntoPID:sb.pid
+                logBlock:^(NSString *line) { TCTweakCoreWatcherLog(line); } error:nil];
+            BOOL hasApp = NO;
+            NSArray<NSString *> *appDirs = @[
+                [TCVirtualFS.shared.rootfsPath stringByAppendingPathComponent:@"var/jb/Applications"],
+                [TCVirtualFS.shared.rootfsPath stringByAppendingPathComponent:@"Applications"],
+            ];
+            for (NSString *dir in appDirs) {
+                NSArray *entries = [NSFileManager.defaultManager
+                    contentsOfDirectoryAtPath:dir error:nil];
+                for (NSString *name in entries) {
+                    if ([name.pathExtension isEqualToString:@"app"]) { hasApp = YES; break; }
+                }
+                if (hasApp) break;
+            }
+            if (hasApp) {
+                NSError *regError = nil;
+                BOOL regOK = [TCInjector.shared registerInstalledApps:&regError];
+                TCTweakCoreWatcherLog([NSString stringWithFormat:
+                    @"App registration %@", regOK ? @"done" :
+                    (regError.localizedDescription ?: @"failed")]);
+                [TCInjector.shared respringSpringBoard:nil];
+            }
+        }
         return @"OK installed";
     }
     if ([trimmed hasPrefix:@"INSPECT "]) {
