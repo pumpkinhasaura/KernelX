@@ -46,6 +46,12 @@ struct TweaksView: View {
                     NavigationLink("Feature Flags", destination: FeatureFlagsView())
                 }
 
+                Section(header: HeaderLabel(text: "TweakCore", icon: "shippingbox"), footer: {
+                    Text("Rootless .deb package manager with tweak injection. TweakCore runs its own Terminus exploit and watcher session.")
+                }) {
+                    NavigationLink("TweakCore", destination: TweakCoreView())
+                }
+
                 Section(header: HeaderLabel(text: "App Data & Cleanup", icon: "internaldrive")) {
                     NavigationLink("App Data", destination: KXAppDataScreen())
                     NavigationLink("Cache Data Cleaner", destination: KXCacheCleanerScreen())

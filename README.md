@@ -121,7 +121,9 @@ Deep dives:
   Footnote), **Feature Flags** (flag browser and editor, plus **Presets** for one-tap
   overrides such as *iOS 18 UI — Solarium Off (Verified Combo)*, *Liquid Glass — Full Off*,
   and *iOS 18 Legacy Extras*; each preset writes its flags in one pass through the active
-  kernel read/write and has Apply and Revert), **App Data & Cleanup**, **Backup & Transfer** (MobileGestalt
+  kernel read/write and has Apply and Revert), **TweakCore** (rootless `.deb` package manager with
+  tweak injection; runs its own Terminus exploit and watcher session, ported from Hvrizxn),
+  **App Data & Cleanup**, **Backup & Transfer** (MobileGestalt
   Snapshots, MobileGestalt Extra Keys, Battery & Thermal, Crash Diagnostics), then SpringBoard (RemoteCall Customizer, Liquid Glass,
   SpringBoard Customizer, Fluidity, Cylinder — not working yet), Passcode Theme, Apps (Card
   Overwrite, App Decrypt, 3 App Bypass, Unblacklist, JIT Enabler), User Interface (dirtyZero,
@@ -187,6 +189,8 @@ lara/
     tweaks/featureflags/        Feature Flags models, storage and view
     app/, settings/             main UI, settings, theme, credits, licenses
 Tweaks/                     WorkTweaks source, built as TweaksKit
+lara/tweakcore/             TweakCore package manager and its Terminus stack (Hvrizxn port)
+TweakCoreShims/             TweakCore path/compat/hook shims, built as dylibs by build_ipa.sh
 docs/                           EXPLOITATION, POST_EXPLOIT_SBX_VFS, LIBKRW_API, ...
 scripts/, lara.xcodeproj        build files (product lara.app, display name KernelX)
 ```
@@ -213,6 +217,7 @@ the `build` workflow) builds the app and publishes a stable GitHub release tagge
 * **adnan120hz/WorkTweaks** and other open-source tweak authors — Tweaks feature pages (`Tweaks/`, `TweaksKit`).
 * **RomashkaTea** — Feature Flags port from `ios-flagflipper`; Fluidity animation speed.
 * **Chromitsune** — Feature Flag presets and batch preset writer from the `ios-flagflipper` fork.
+* **nyushagn12 / Hvrizxn** — TweakCore rootless `.deb` package manager, watcher daemon, path shims and TweakCore Terminus stack (GPL-3.0).
 * **Cyanide / cyanide-ios** (kolbicz, d1y) — ported tweak logic and UI.
 * **Cylinder-Reborn / Cylinder** — Ryan Nair (ryannair05), Reed Weichler (rweichler) and
   bundled script contributors; embedded Lua 5.5.1 (Lua.org, PUC-Rio).
@@ -229,7 +234,8 @@ the `build` workflow) builds the app and publishes a stable GitHub release tagge
 **Licenses:** KernelX is distributed under the **GNU Affero General Public License v3.0**
 (see [LICENSE](LICENSE)). The Terminus runtime is **GPL-3.0** with Dopamine/MIT
 exceptions (`lara/kexploit/LICENSE_Terminus.txt`, `lara/kexploit/LICENSE_Terminus_GPL-3.0.txt`). WorkTweaks and the Feature Flags port are
-**AGPL-3.0**. The Cyanide ports are **AGPL-3.0**, the Fluidity port is **GPL-3.0**, and the
+**AGPL-3.0**. The Cyanide ports are **AGPL-3.0**, the Fluidity port is **GPL-3.0**, the TweakCore port is
+**GPL-3.0** (`lara/licenses/LICENSE_Hvrizxn_GPL-3.0.txt`), and the
 Cylinder port plus embedded Lua 5.5.1 are **MIT**. Third-party components retain their
 licenses under `lara/licenses/`: ChOma (MIT), XPF (MIT), `libgrabkernel2` (MIT),
 RootHideManagerApp (MIT). See [CREDITS.md](CREDITS.md) for the full list.

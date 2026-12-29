@@ -46,5 +46,41 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>KernelX uses Local Network access to pair this iPhone on-device and obtain the pairing file.</string>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.kernelx.deb</string>
+			<key>UTTypeDescription</key>
+			<string>Debian Package</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.archive</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>deb</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Debian Package</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.kernelx.deb</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

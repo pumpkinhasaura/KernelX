@@ -25,6 +25,23 @@ if [ ! -d "$APP_PATH" ]; then
   echo "Missing app at $APP_PATH"
   exit 1
 fi
+
+# Build the TweakCore injection shims as standalone dylibs. TweakCore copies
+# them out of the bundle and injects them into mobile processes.
+SHIM_SRC="$PWD/TweakCoreShims"
+if [ -d "$SHIM_SRC" ]; then
+  SHIM_OUT="$APP_PATH/TweakCoreShims"
+  mkdir -p "$SHIM_OUT"
+  SHIM_SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+  for name in TweakCorePathShim TweakCoreCompat TweakCoreHook; do
+    xcrun --sdk iphoneos clang -arch arm64e -miphoneos-version-min=16.0 \
+      -isysroot "$SHIM_SDK" -dynamiclib -fobjc-arc -O2 \
+      -framework Foundation \
+      "$SHIM_SRC/${name}.m" \
+      -o "$SHIM_OUT/${name}.dylib"
+  done
+  echo "Built TweakCore shims in $SHIM_OUT"
+fi
 rm -rf "$PWD/build/Payload"
 mkdir -p "$PWD/build/Payload"
 cp -R "$APP_PATH" "$PWD/build/Payload/"

@@ -31,6 +31,13 @@ struct lara: App {
     @AppStorage("hasAcknowledgedWarning") private var hasAcknowledgedWarning = false
     
     init() {
+        // TweakCore watcher: the app spawns itself with --tc-watcher to own the
+        // TweakCore kernel session. Run as a plain server process and exit.
+        if ProcessInfo.processInfo.arguments.contains("--tc-watcher") {
+            TCTweakCoreRunWatcherIfRequested()
+            exit(0)
+        }
+
         #if DEBUG
         weonadebugbuild_pjbweouttahereexclamationmark = true
         #endif
@@ -140,6 +147,7 @@ struct lara: App {
             }
             .onOpenURL { url in
                 _ = CyanideHomeURLHandler.handle(url)
+                TweakCoreModel.shared.handleIncomingURL(url)
             }
             .onAppear {
                 let isAutorun = CommandLine.arguments.contains("-autorun") || CommandLine.arguments.contains("-primtest") || CommandLine.arguments.contains("-rcprobe") || CommandLine.arguments.contains("-rctest") || CommandLine.arguments.contains("-rcdump2") || CommandLine.arguments.contains("-rcdump3") || CommandLine.arguments.contains("-lifetest") || CommandLine.arguments.contains("-sysinit") || CommandLine.arguments.contains("-sigtermtest") || CommandLine.arguments.contains("-doubleinit")

@@ -19,6 +19,7 @@ Affero General Public License v3.0 (see `LICENSE`).
 | Cyanide tweak ports | kolbicz/Cyanide, d1y/cyanide-ios | AGPL-3.0 |
 | Feature Flags browser and editor | RomashkaTea/ios-flagflipper (https://github.com/RomashkaTea/ios-flagflipper) | AGPL-3.0 |
 | Feature Flag presets and batch preset writer | Chromitsune/ios-flagflipper fork (https://github.com/Chromitsune/ios-flagflipper) | AGPL-3.0 |
+| TweakCore package manager, watcher, `.deb` installer, path shims and TweakCore Terminus stack | nyushagn12/Hvrizxn (https://github.com/nyushagn12/Hvrizxn) | GPL-3.0 |
 | Fluidity animation speed | RomashkaTea/Fluidity | GPL-3.0 |
 | Terminus lineage (ANE exploit, KASLR, RemoteCall) | 0xjohnny, ecc521, forcequit, htrowii, weezerOSINT, Zword, Alfie CG, opa334, wh1te4ever, Siguza | as applicable |
 | Terminus kernel R/W runtime (`lara/kexploit/terminus_runtime/`) | 0xjohnny, Revealer-team/Terminus | GPL-3.0 (with Dopamine/MIT exceptions) |
@@ -36,6 +37,7 @@ Affero General Public License v3.0 (see `LICENSE`).
 The full license texts are bundled in the app and in this repository:
 
 - `LICENSE` - KernelX / lara-f2, GNU AGPL-3.0
+- `lara/licenses/LICENSE_Hvrizxn_GPL-3.0.txt` - TweakCore port from Hvrizxn, GNU GPL-3.0
 - `lara/licenses/LICENSE_KernelX_AGPL-3.0.txt` - bundled copy shown in the app
 - `lara/licenses/LICENSE_ChOma.md`, `LICENSE_XPF.md`, `LICENSE_libgrabkernel2.md`, `LICENSE_RootHideManagerApp.md`
 - `lara/classes/cyanide_home/LICENSE_Cyanide_Home_AGPL-3.0.txt`, `NOTICE_Cyanide_Home.txt`

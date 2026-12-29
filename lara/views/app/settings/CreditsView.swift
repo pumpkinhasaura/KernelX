@@ -21,6 +21,9 @@ struct CreditsView: View {
                 LinkCreditCell(name: "RomashkaTea (FlagFlipper)", description: "Feature Flags browser and editor (AGPL-3.0)", url: "https://github.com/RomashkaTea/ios-flagflipper") {
                     LinkCreditIcon(url: "https://github.com/RomashkaTea.png")
                 }
+                LinkCreditCell(name: "nyushagn12 (Hvrizxn)", description: "TweakCore package manager, watcher, .deb installer and path shims (GPL-3.0)", url: "https://github.com/nyushagn12/Hvrizxn") {
+                    LinkCreditIcon(url: "https://github.com/nyushagn12.png")
+                }
                 LinkCreditCell(name: "roooot", description: "Main Developer", url: "https://github.com/rooootdev") {
                     LinkCreditIcon(url: "https://github.com/rooootdev.png")
                 }
