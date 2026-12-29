@@ -3,9 +3,8 @@
 //  KernelX
 //
 //  TweakCore port from Hvrizxn (nyushagn12/Hvrizxn, GPL-3.0): rootless .deb
-//  package manager with kernel-based tweak injection. TweakCore runs its own
-//  Terminus kernel stack and watcher daemon, separate from KernelX's lara
-//  exploit session.
+//  package manager with kernel-based tweak injection. TweakCore reuses
+//  KernelX's kernel session, profile pack, and RemoteCall engine.
 //
 
 import Combine
@@ -33,6 +32,7 @@ final class TweakCoreModel: ObservableObject {
     @Published var isInstalling = false
     @Published var isLoadingRepos = false
     @Published var packages: [TCDebPackage] = []
+    @Published var packageVersions: [String: [TCDebPackage]] = [:]
     @Published var installed: [TCDebPackage] = []
     @Published var selectedPackage: TCDebPackage?
     @Published var pendingDebURL: URL?
@@ -43,11 +43,33 @@ final class TweakCoreModel: ObservableObject {
                      subtitle: "Rootless tweaks and themes"),
         TCRepoSource(name: "Chariz", url: "https://repo.chariz.com/",
                      subtitle: "Popular rootless repository"),
-        TCRepoSource(name: "BigBoss", url: "https://apt.thebigboss.org/repofiles/cydia/",
-                     subtitle: "Classic Cydia repository"),
-        TCRepoSource(name: "Bingner", url: "https://apt.bingner.com/",
-                     subtitle: "Procursus / rootless packages"),
+        TCRepoSource(name: "Twickd", url: "https://repo.twickd.com/",
+                     subtitle: "Large rootless tweak repository"),
+        TCRepoSource(name: "Packix", url: "https://repo.packix.com/",
+                     subtitle: "Rootless tweaks and themes"),
+        TCRepoSource(name: "ElleKit", url: "https://ellekit.space/",
+                     subtitle: "Rootless injection framework packages"),
+        TCRepoSource(name: "jjolano", url: "https://ios.jjolano.me/",
+                     subtitle: "Shadow, Choicy, and related tweaks"),
     ]
+
+    nonisolated static func isRootlessArch(_ arch: String) -> Bool {
+        let a = arch.lowercased()
+        return a.contains("arm64") || a == "all" || a.contains("tweakcore")
+    }
+
+    nonisolated static func versionIsNewer(_ a: String, _ b: String) -> Bool {
+        let an = a.components(separatedBy: CharacterSet.decimalDigits.inverted)
+            .compactMap { Int($0) }
+        let bn = b.components(separatedBy: CharacterSet.decimalDigits.inverted)
+            .compactMap { Int($0) }
+        for i in 0..<max(an.count, bn.count) {
+            let x = i < an.count ? an[i] : 0
+            let y = i < bn.count ? bn[i] : 0
+            if x != y { return x > y }
+        }
+        return a > b
+    }
 
     private init() {
         refreshInstalled()
@@ -142,12 +164,39 @@ final class TweakCoreModel: ObservableObject {
             lock.lock()
             let all = fetched
             lock.unlock()
-            let sorted = all.sorted {
+            // Repos list one row per version and per architecture. Keep one
+            // row per package and remember all versions for the picker.
+            let grouped = Dictionary(grouping: all, by: { $0.packageID })
+            var versionMap: [String: [TCDebPackage]] = [:]
+            var chosen: [TCDebPackage] = []
+            for (id, raw) in grouped {
+                var byVersion: [String: TCDebPackage] = [:]
+                for pkg in raw {
+                    guard let existing = byVersion[pkg.version] else {
+                        byVersion[pkg.version] = pkg
+                        continue
+                    }
+                    let newRootless = TweakCoreModel.isRootlessArch(pkg.architecture)
+                    let oldRootless = TweakCoreModel.isRootlessArch(existing.architecture)
+                    if newRootless && !oldRootless { byVersion[pkg.version] = pkg }
+                }
+                let versions = byVersion.values.sorted {
+                    TweakCoreModel.versionIsNewer($0.version, $1.version)
+                }
+                let rootless = versions.filter { TweakCoreModel.isRootlessArch($0.architecture) }
+                guard let best = rootless.first ?? versions.first else { continue }
+                versionMap[id] = versions
+                chosen.append(best)
+            }
+            let sorted = chosen.sorted {
                 ($0.name.lowercased(), $0.packageID) <
                 ($1.name.lowercased(), $1.packageID)
             }
             DispatchQueue.main.async {
-                if !sorted.isEmpty { self.packages = sorted }
+                if !sorted.isEmpty {
+                    self.packages = sorted
+                    self.packageVersions = versionMap
+                }
                 if sorted.isEmpty && self.lastError == nil {
                     self.lastError = "No packages loaded from the sources"
                 }
@@ -229,6 +278,10 @@ final class TweakCoreModel: ObservableObject {
 
     func install(_ pkg: TCDebPackage) {
         guard !isInstalling else { return }
+        if pkg.paid {
+            lastError = "This is a paid package. Buy it on the \(pkg.repoName.isEmpty ? "source" : pkg.repoName) website, download the purchased .deb, then open it with Install .deb File…"
+            return
+        }
         isInstalling = true
         lastError = nil
         DispatchQueue.global(qos: .userInitiated).async {
@@ -244,7 +297,18 @@ final class TweakCoreModel: ObservableObject {
                 }
                 let semaphore = DispatchSemaphore(value: 0)
                 var downloaded: URL?
-                URLSession.shared.downloadTask(with: remote) { url, _, _ in
+                var downloadFailure: String?
+                URLSession.shared.downloadTask(with: remote) { url, response, error in
+                    defer { semaphore.signal() }
+                    if let http = response as? HTTPURLResponse,
+                       !(200..<300).contains(http.statusCode) {
+                        downloadFailure = "Download failed (HTTP \(http.statusCode)) from \(pkg.repoName.isEmpty ? "source" : pkg.repoName)"
+                        return
+                    }
+                    if let error = error {
+                        downloadFailure = "Download failed: \(error.localizedDescription)"
+                        return
+                    }
                     if let url = url {
                         let debs = URL(fileURLWithPath: TCVirtualFS.shared().rootPath)
                             .appendingPathComponent("Debs")
@@ -258,15 +322,31 @@ final class TweakCoreModel: ObservableObject {
                             downloaded = dest
                         }
                     }
-                    semaphore.signal()
                 }.resume()
                 _ = semaphore.wait(timeout: .now() + 60)
+                if let failure = downloadFailure {
+                    DispatchQueue.main.async {
+                        self.isInstalling = false
+                        self.lastError = failure
+                    }
+                    return
+                }
                 localPath = downloaded?.path
             }
             guard let path = localPath else {
                 DispatchQueue.main.async {
                     self.isInstalling = false
                     self.lastError = "Download failed"
+                }
+                return
+            }
+            // Verify the download is a real .deb before the watcher or installer
+            // touches it. Paid packages often return an HTML or text notice.
+            if TCDeb.shared().tcInspect(path) == nil {
+                let detail = TCDeb.shared().lastSimpleError
+                DispatchQueue.main.async {
+                    self.isInstalling = false
+                    self.lastError = detail.isEmpty ? "Downloaded file is not a valid .deb package" : detail
                 }
                 return
             }
@@ -426,12 +506,31 @@ struct TweakCorePackagesView: View {
         return model.packages.filter {
             $0.name.localizedCaseInsensitiveContains(query) ||
             $0.packageID.localizedCaseInsensitiveContains(query) ||
-            $0.packageDescription.localizedCaseInsensitiveContains(query)
+            $0.packageDescription.localizedCaseInsensitiveContains(query) ||
+            $0.repoName.localizedCaseInsensitiveContains(query)
         }
     }
 
     var body: some View {
         List {
+            Section {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    TextField("Search tweaks, packages, or sources", text: $query)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if !query.isEmpty {
+                        Button {
+                            query = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
             if model.packages.isEmpty && model.isLoadingRepos {
                 HStack(spacing: 12) {
                     ProgressView()
@@ -454,7 +553,6 @@ struct TweakCorePackagesView: View {
         .kxThemedList()
         .tint(theme.accent)
         .navigationTitle("Packages")
-        .searchable(text: $query, prompt: "Search tweaks")
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button("Refresh", systemImage: "arrow.clockwise") {
@@ -470,22 +568,60 @@ struct TweakCorePackagesView: View {
     }
 }
 
+struct TCIconView: View {
+    let urlString: String
+    var size: CGFloat = 40
+
+    var body: some View {
+        Group {
+            if !urlString.isEmpty, let url = URL(string: urlString) {
+                AsyncImage(url: url) { phase in
+                    switch phase {
+                    case .success(let image):
+                        image.resizable().scaledToFill()
+                    default:
+                        fallback
+                    }
+                }
+            } else {
+                fallback
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
+    }
+
+    private var fallback: some View {
+        Image(systemName: "puzzlepiece.extension.fill")
+            .font(.system(size: size * 0.45, weight: .semibold))
+            .foregroundStyle(Color.accentColor)
+            .frame(width: size, height: size)
+            .background(Color.accentColor.opacity(0.15))
+    }
+}
+
 struct TCPackageRow: View {
     let pkg: TCDebPackage
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "puzzlepiece.extension.fill")
-                .font(.system(size: 18, weight: .semibold))
-                .frame(width: 36, height: 36)
-                .background(Color.accentColor.opacity(0.15))
-                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            TCIconView(urlString: pkg.iconURL, size: 44)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(pkg.name)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
+                        .lineLimit(1)
                     Spacer()
+                    if pkg.paid {
+                        Text("Paid")
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Color.orange.opacity(0.18))
+                            .foregroundStyle(.orange)
+                            .clipShape(Capsule())
+                    }
                     Text(pkg.version)
                         .font(.caption2.monospaced())
                         .foregroundStyle(.secondary)
@@ -511,8 +647,17 @@ struct TweakCoreSourcesView: View {
         List {
             Section("Preinstalled Sources") {
                 ForEach(model.repos) { repo in
+                    let count = model.packages.filter { $0.repoName == repo.name }.count
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(repo.name).font(.headline)
+                        HStack {
+                            Text(repo.name).font(.headline)
+                            Spacer()
+                            if count > 0 {
+                                Text("\(count) tweak(s)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                         Text(repo.subtitle).font(.caption).foregroundStyle(.secondary)
                         Text(repo.url).font(.caption2.monospaced()).foregroundStyle(.secondary)
                     }
@@ -549,21 +694,24 @@ struct TweakCoreInstalledView: View {
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(model.installed) { pkg in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(pkg.name).font(.headline)
-                            Spacer()
-                            Text(pkg.version)
+                    HStack(spacing: 12) {
+                        TCIconView(urlString: pkg.iconURL, size: 38)
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text(pkg.name).font(.headline)
+                                Spacer()
+                                Text(pkg.version)
+                                    .font(.caption.monospaced())
+                                    .foregroundStyle(.secondary)
+                            }
+                            Text(pkg.packageID)
                                 .font(.caption.monospaced())
                                 .foregroundStyle(.secondary)
-                        }
-                        Text(pkg.packageID)
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                        if !pkg.tweakPaths.isEmpty {
-                            Text("\(pkg.tweakPaths.count) injected dylib(s)")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+                            if !pkg.tweakPaths.isEmpty {
+                                Text("\(pkg.tweakPaths.count) injected dylib(s)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                     .swipeActions(edge: .trailing) {
@@ -622,44 +770,82 @@ struct TCInstallSheet: View {
     @ObservedObject var model: TweakCoreModel
     let package: TCDebPackage
     @ObservedObject private var theme = AppTheme.shared
+    @State private var selectedVersion = ""
+
+    private var versions: [TCDebPackage] {
+        if package.localPath != nil { return [package] }
+        let list = model.packageVersions[package.packageID] ?? []
+        return list.isEmpty ? [package] : list
+    }
+
+    private var activePackage: TCDebPackage {
+        if package.localPath != nil { return package }
+        return versions.first(where: { $0.version == selectedVersion })
+            ?? versions.first ?? package
+    }
 
     private var isInstalled: Bool {
-        model.installed.contains { $0.packageID == package.packageID }
+        model.installed.contains { $0.packageID == activePackage.packageID }
     }
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(package.name)
-                            .font(.title3.weight(.bold))
-                        Text("\(package.packageID) · \(package.version)")
-                            .font(.caption.monospaced())
-                            .foregroundStyle(.secondary)
-                        Text(package.nativeTweakCore ? "Native TweakCore" : "Rootless deb · translated")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                    HStack(spacing: 12) {
+                        TCIconView(urlString: activePackage.iconURL, size: 56)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(activePackage.name)
+                                .font(.title3.weight(.bold))
+                            Text("\(activePackage.packageID) · \(activePackage.version)")
+                                .font(.caption.monospaced())
+                                .foregroundStyle(.secondary)
+                            Text(activePackage.paid ? "Paid package" :
+                                (activePackage.nativeTweakCore ? "Native TweakCore" : "Rootless deb · translated"))
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(activePackage.paid ? .orange : .secondary)
+                        }
                     }
                 }
 
-                if !package.packageDescription.isEmpty {
+                if !activePackage.packageDescription.isEmpty {
                     Section("Description") {
-                        Text(package.packageDescription)
+                        Text(activePackage.packageDescription)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
                 }
 
+                if versions.count > 1 {
+                    Section("Version") {
+                        Picker("Install version", selection: $selectedVersion) {
+                            ForEach(versions, id: \.version) { item in
+                                Text("\(item.version) · \(item.architecture.isEmpty ? "all" : item.architecture)")
+                                    .tag(item.version)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                    }
+                }
+
                 Section("Details") {
+                    LabeledContent("Version", value: activePackage.version)
                     LabeledContent("Architecture",
-                                   value: package.architecture.isEmpty ? "all" : package.architecture)
+                                   value: activePackage.architecture.isEmpty ? "all" : activePackage.architecture)
                     LabeledContent("Section",
-                                   value: package.section.isEmpty ? "Tweaks" : package.section)
-                    if !package.repoName.isEmpty {
-                        LabeledContent("Source", value: package.repoName)
+                                   value: activePackage.section.isEmpty ? "Tweaks" : activePackage.section)
+                    if !activePackage.repoName.isEmpty {
+                        LabeledContent("Source", value: activePackage.repoName)
                     }
                     LabeledContent("Storage", value: "/var/jb (virtual rootfs)")
+                }
+
+                if activePackage.paid {
+                    Section("Paid Package") {
+                        Text("This tweak is paid on \(activePackage.repoName.isEmpty ? "the source website" : activePackage.repoName). Buy it there, download the purchased .deb, then open it with Install .deb File…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
 
                 Section {
@@ -669,14 +855,16 @@ struct TCInstallSheet: View {
                             Text("Installing through TweakCore…")
                                 .foregroundStyle(.secondary)
                         }
-                    } else if isInstalled {
-                        Button("Respring SpringBoard") { model.respring() }
-                        Button("Uninstall", role: .destructive) {
-                            model.uninstall(package)
-                        }
                     } else {
-                        Button("Install Package") {
-                            model.install(package)
+                        Button(isInstalled ? "Install \(activePackage.version)" : "Install Package") {
+                            model.install(activePackage)
+                        }
+                        .disabled(activePackage.paid)
+                        if isInstalled {
+                            Button("Respring SpringBoard") { model.respring() }
+                            Button("Uninstall", role: .destructive) {
+                                model.uninstall(activePackage)
+                            }
                         }
                     }
                 }
@@ -697,6 +885,9 @@ struct TCInstallSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { model.selectedPackage = nil }
                 }
+            }
+            .onAppear {
+                if selectedVersion.isEmpty { selectedVersion = package.version }
             }
         }
     }

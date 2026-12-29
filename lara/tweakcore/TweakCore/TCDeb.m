@@ -89,6 +89,36 @@ static NSDictionary<NSString *, NSString *> *TCParseControl(NSData *data) {
     return fields;
 }
 
+static void TCApplyIndexFields(TCDebPackage *p, NSDictionary<NSString *, NSString *> *current,
+                               NSString *repoURL, NSString *repoName) {
+    p.packageID = current[@"Package"] ?: @"";
+    p.name = current[@"Name"].length ? current[@"Name"] : p.packageID;
+    p.version = current[@"Version"] ?: @"";
+    p.packageDescription = current[@"Description"] ?: @"";
+    p.architecture = current[@"Architecture"] ?: @"";
+    p.section = current[@"Section"] ?: @"Tweaks";
+    p.depiction = current[@"Depiction"] ?: @"";
+    p.filename = current[@"Filename"] ?: @"";
+    p.repoURL = repoURL ?: @"";
+    p.repoName = repoName ?: @"";
+    NSString *icon = current[@"Icon"] ?: @"";
+    if (icon.length) {
+        NSURL *url = [NSURL URLWithString:icon];
+        if (!url.scheme && repoURL.length) {
+            url = [NSURL URLWithString:icon relativeToURL:[NSURL URLWithString:repoURL]];
+        }
+        p.iconURL = url.absoluteString ?: icon;
+    } else {
+        p.iconURL = @"";
+    }
+    p.tag = current[@"Tag"] ?: @"";
+    p.nativeTweakCore = [current[@"X-TweakCore-Native"] isEqualToString:@"true"] ||
+        [current[@"X-TweakCore-Native"] isEqualToString:@"yes"];
+    p.paid = [p.tag.lowercaseString containsString:@"cydia::commercial"] ||
+        [current[@"X-TweakCore-Paid"] isEqualToString:@"true"] ||
+        [current[@"X-TweakCore-Paid"] isEqualToString:@"yes"];
+}
+
 NSArray<TCDebPackage *> *TCParsePackagesIndex(NSData *data, NSString *repoURL,
                                                NSString *repoName) {
     NSMutableArray<TCDebPackage *> *packages = [NSMutableArray array];
@@ -107,18 +137,7 @@ NSArray<TCDebPackage *> *TCParsePackagesIndex(NSData *data, NSString *repoURL,
         if (raw.length == 0) {
             if (current[@"Package"].length) {
                 TCDebPackage *p = [TCDebPackage new];
-                p.packageID = current[@"Package"] ?: @"";
-                p.name = current[@"Name"].length ? current[@"Name"] : p.packageID;
-                p.version = current[@"Version"] ?: @"";
-                p.packageDescription = current[@"Description"] ?: @"";
-                p.architecture = current[@"Architecture"] ?: @"";
-                p.section = current[@"Section"] ?: @"Tweaks";
-                p.depiction = current[@"Depiction"] ?: @"";
-                p.filename = current[@"Filename"] ?: @"";
-                p.repoURL = repoURL ?: @"";
-                p.repoName = repoName ?: @"";
-                p.nativeTweakCore = [current[@"X-TweakCore-Native"] isEqualToString:@"true"] ||
-                    [current[@"X-TweakCore-Native"] isEqualToString:@"yes"];
+                TCApplyIndexFields(p, current, repoURL, repoName);
                 [packages addObject:p];
             }
             current = [NSMutableDictionary dictionary];
@@ -135,18 +154,7 @@ NSArray<TCDebPackage *> *TCParsePackagesIndex(NSData *data, NSString *repoURL,
     }
     if (current[@"Package"].length) {
         TCDebPackage *p = [TCDebPackage new];
-        p.packageID = current[@"Package"] ?: @"";
-        p.name = current[@"Name"].length ? current[@"Name"] : p.packageID;
-        p.version = current[@"Version"] ?: @"";
-        p.packageDescription = current[@"Description"] ?: @"";
-        p.architecture = current[@"Architecture"] ?: @"";
-        p.section = current[@"Section"] ?: @"Tweaks";
-        p.depiction = current[@"Depiction"] ?: @"";
-        p.filename = current[@"Filename"] ?: @"";
-        p.repoURL = repoURL ?: @"";
-        p.repoName = repoName ?: @"";
-        p.nativeTweakCore = [current[@"X-TweakCore-Native"] isEqualToString:@"true"] ||
-            [current[@"X-TweakCore-Native"] isEqualToString:@"yes"];
+        TCApplyIndexFields(p, current, repoURL, repoName);
         [packages addObject:p];
     }
     return packages;
@@ -166,7 +174,26 @@ NSArray<TCDebPackage *> *TCParsePackagesIndex(NSData *data, NSString *repoURL,
 - (NSDictionary<NSString *, NSData *> *)arMembers:(NSData *)data error:(NSError **)error {
     const uint8_t *bytes = data.bytes;
     if (data.length < 8 || memcmp(bytes, "!<arch>\n", 8) != 0) {
-        if (error) *error = TCDebError(1, @"not an ar archive");
+        if (error) {
+            NSString *message = data.length < 8
+                ? @"downloaded .deb file is empty or too short"
+                : @"downloaded file is not a .deb package";
+            NSUInteger inspect = MIN(data.length, (NSUInteger)240);
+            NSString *text = [[NSString alloc] initWithBytes:bytes length:inspect
+                                                    encoding:NSUTF8StringEncoding];
+            if (text.length) {
+                NSString *snippet = [text stringByTrimmingCharactersInSet:
+                    NSCharacterSet.whitespaceAndNewlineCharacterSet];
+                if ([snippet.lowercaseString containsString:@"paid package"] ||
+                    [snippet.lowercaseString containsString:@"purchase"]) {
+                    message = @"This is a paid package. Buy it on the source website, then install the purchased .deb with TweakCore.";
+                } else if (snippet.length) {
+                    if (snippet.length > 120) snippet = [snippet substringToIndex:120];
+                    message = [NSString stringWithFormat:@"download is not a .deb: %@", snippet];
+                }
+            }
+            *error = TCDebError(1, message);
+        }
         return nil;
     }
     NSMutableDictionary<NSString *, NSData *> *members = [NSMutableDictionary dictionary];
@@ -442,6 +469,8 @@ NSArray<TCDebPackage *> *TCParsePackagesIndex(NSData *data, NSString *repoURL,
         p.packageDescription = dict[@"description"] ?: @"";
         p.architecture = dict[@"architecture"] ?: @"";
         p.section = dict[@"section"] ?: @"Tweaks";
+        p.iconURL = dict[@"iconURL"] ?: @"";
+        p.paid = [dict[@"paid"] boolValue];
         p.nativeTweakCore = [dict[@"native"] boolValue];
         p.tweakPaths = dict[@"tweakPaths"] ?: @[];
         [out addObject:p];
@@ -544,6 +573,8 @@ NSArray<TCDebPackage *> *TCParsePackagesIndex(NSData *data, NSString *repoURL,
         @"description": pkg.packageDescription,
         @"architecture": pkg.architecture,
         @"section": pkg.section,
+        @"iconURL": pkg.iconURL ?: @"",
+        @"paid": @(pkg.paid),
         @"native": @(pkg.nativeTweakCore),
         @"tweakPaths": tweakPaths,
         @"installedAt": @([[NSDate date] timeIntervalSince1970]),

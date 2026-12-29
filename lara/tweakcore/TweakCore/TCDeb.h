@@ -13,7 +13,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSString *filename;
 @property (nonatomic, copy) NSString *repoURL;
 @property (nonatomic, copy) NSString *repoName;
+@property (nonatomic, copy) NSString *iconURL;
+@property (nonatomic, copy) NSString *tag;
 @property (nonatomic) BOOL nativeTweakCore;
+@property (nonatomic) BOOL paid;
 @property (nonatomic, copy, nullable) NSString *localPath;
 @property (nonatomic, strong) NSArray<NSString *> *tweakPaths;
 @end
