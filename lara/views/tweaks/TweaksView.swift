@@ -46,10 +46,12 @@ struct TweaksView: View {
                     NavigationLink("Feature Flags", destination: FeatureFlagsView())
                 }
 
-                Section(header: HeaderLabel(text: "TweakCore", icon: "shippingbox"), footer: {
-                    Text("Rootless .deb package manager with tweak injection. TweakCore runs its own Terminus exploit and watcher session.")
-                }) {
+                Section {
                     NavigationLink("TweakCore", destination: TweakCoreView())
+                } header: {
+                    HeaderLabel(text: "TweakCore", icon: "shippingbox")
+                } footer: {
+                    Text("Rootless .deb package manager with tweak injection. TweakCore runs its own Terminus exploit and watcher session.")
                 }
 
                 Section(header: HeaderLabel(text: "App Data & Cleanup", icon: "internaldrive")) {
