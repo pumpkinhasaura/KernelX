@@ -33,7 +33,7 @@ struct UpdateCheckerView: View {
             } header: {
                 HeaderLabel(text: "Status", icon: "arrow.triangle.2.circlepath")
             } footer: {
-                Text("Checks the public KernelX GitHub releases feed. KernelX also checks once on app launch, at most once every 24 hours.")
+                Text("Checks the public KernelX GitHub releases feed every time you open the app or return to it.")
             }
 
             Section {
@@ -91,7 +91,7 @@ struct UpdateCheckerView: View {
             } header: {
                 HeaderLabel(text: "Options", icon: "gearshape")
             } footer: {
-                Text("KernelX checks for updates on app launch and throttles the check to once every 24 hours. Turn this off to stop automatic checks.")
+                Text("KernelX checks for updates every time the app opens. Turn this off to stop automatic checks.")
             }
         }
         .navigationTitle("Update Checker")

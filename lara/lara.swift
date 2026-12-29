@@ -633,6 +633,9 @@ struct lara: App {
             if !CommandLine.arguments.contains("-lifetest") && !CommandLine.arguments.contains("-sysinit") && !CommandLine.arguments.contains("-sigtermtest") { globallogger.capture() }
             iconthememgr.startPendingFixupIfPossible()
             mgr.handleSceneBecameActive()
+            if !gAutorunMode {
+                UpdateCheckerLogic.shared.checkIfNeeded()
+            }
 
         @unknown default:
             break

@@ -26,7 +26,7 @@ final class UpdateCheckerLogic: ObservableObject {
     @Published var releaseNotes: String?
     @Published var updateAvailable = false
 
-    private var didCompleteAutoCheckThisProcess = false
+    private var lastAttemptAt: Date?
 
     private init() {}
 
@@ -52,18 +52,12 @@ final class UpdateCheckerLogic: ObservableObject {
         return .orderedSame
     }
 
+    // Runs every time the app opens or returns to the foreground. The short
+    // guard only stops the launch path and the scene-active path from firing
+    // two requests at the same moment.
     func checkIfNeeded() {
-        let d = UserDefaults.standard
-        let processNeedsCheck = !didCompleteAutoCheckThisProcess
-        var throttleElapsed = true
-        if let last = d.object(forKey: Self.lastCheckAtKey) as? Date {
-            let since = -last.timeIntervalSinceNow
-            throttleElapsed = since < 0 || since >= Self.autoCheckMinInterval
-        }
-        guard processNeedsCheck || throttleElapsed else {
-            cyLog("Update check throttled")
-            return
-        }
+        if let last = lastAttemptAt, Date().timeIntervalSince(last) < 2 { return }
+        lastAttemptAt = Date()
         check(manual: false)
     }
 
@@ -143,7 +137,6 @@ final class UpdateCheckerLogic: ObservableObject {
 
     private func markAutoCheckTimestamp() {
         UserDefaults.standard.set(Date(), forKey: Self.lastCheckAtKey)
-        didCompleteAutoCheckThisProcess = true
     }
 
     func skipLatest() {

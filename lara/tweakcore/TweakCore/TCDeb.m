@@ -6,6 +6,8 @@
 #import <zlib.h>
 #import <string.h>
 #import <unistd.h>
+#import <dlfcn.h>
+#include "LzmaDec.c"
 
 extern char **environ;
 
@@ -19,6 +21,223 @@ extern char **environ;
 static NSError *TCDebError(NSInteger code, NSString *message) {
     return [NSError errorWithDomain:@"TweakCore.Deb" code:code
         userInfo:@{NSLocalizedDescriptionKey: message ?: @"deb error"}];
+}
+
+static void *TCDebLzmaAlloc(ISzAllocPtr p, size_t size) {
+    (void)p;
+    return malloc(size ? size : 1);
+}
+
+static void TCDebLzmaFree(ISzAllocPtr p, void *addr) {
+    (void)p;
+    free(addr);
+}
+
+static const ISzAlloc gTCDebLzmaAlloc = { TCDebLzmaAlloc, TCDebLzmaFree };
+
+// Decodes the LZMA "alone" format used by data.tar.lzma in old-style debs.
+static NSData *TCDecompressLzmaAlone(NSData *input, NSError **error) {
+    const uint8_t *bytes = input.bytes;
+    if (input.length < 13) {
+        if (error) *error = TCDebError(40, @"data.tar.lzma header is too short");
+        return nil;
+    }
+    uint64_t unpackSize = 0;
+    for (int i = 0; i < 8; ++i)
+        unpackSize |= ((uint64_t)bytes[5 + i]) << (8 * i);
+    BOOL sizeUnknown = unpackSize == UINT64_MAX;
+    if (sizeUnknown) unpackSize = 0;
+
+    CLzmaDec dec;
+    LzmaDec_Construct(&dec);
+    if (LzmaDec_Allocate(&dec, bytes, 5, &gTCDebLzmaAlloc) != SZ_OK) {
+        if (error) *error = TCDebError(41, @"could not allocate the LZMA decoder");
+        return nil;
+    }
+    LzmaDec_Init(&dec);
+
+    NSMutableData *out = [NSMutableData data];
+    const uint8_t *src = bytes + 13;
+    size_t srcLen = input.length - 13;
+    uint8_t outBuf[262144];
+    const uint64_t maxOut = 1024ull * 1024 * 1024;
+    BOOL failed = NO;
+    for (;;) {
+        size_t destLen = sizeof(outBuf);
+        size_t inLen = srcLen;
+        ELzmaStatus status = LZMA_STATUS_NOT_SPECIFIED;
+        SRes res = LzmaDec_DecodeToBuf(&dec, outBuf, &destLen, src, &inLen,
+                                       LZMA_FINISH_ANY, &status);
+        if (res != SZ_OK) { failed = YES; break; }
+        src += inLen;
+        srcLen -= inLen;
+        if (destLen) {
+            [out appendBytes:outBuf length:destLen];
+            if (out.length > maxOut) { failed = YES; break; }
+        }
+        if (status == LZMA_STATUS_FINISHED_WITH_MARK) break;
+        if (!sizeUnknown && unpackSize && (uint64_t)out.length >= unpackSize) break;
+        if (status == LZMA_STATUS_NEEDS_MORE_INPUT && srcLen == 0) {
+            failed = YES;
+            break;
+        }
+        if (destLen == 0 && inLen == 0) {
+            failed = YES;
+            break;
+        }
+    }
+    LzmaDec_Free(&dec, &gTCDebLzmaAlloc);
+    if (failed || out.length == 0) {
+        if (error) *error = TCDebError(42, @"data.tar.lzma could not be decompressed");
+        return nil;
+    }
+    return out;
+}
+
+typedef struct {
+    const uint8_t *next_in;
+    size_t avail_in;
+    uint64_t total_in;
+    uint8_t *next_out;
+    size_t avail_out;
+    uint64_t total_out;
+    void *allocator;
+    void *internal;
+    void *reserved_ptr1;
+    void *reserved_ptr2;
+    void *reserved_ptr3;
+    void *reserved_ptr4;
+    uint64_t reserved_int1;
+    uint64_t reserved_int2;
+    size_t reserved_int3;
+    size_t reserved_int4;
+    int reserved_enum1;
+    int reserved_enum2;
+} TCDebLzmaStream;
+
+typedef int (*TCDebLzmaStreamDecoder)(TCDebLzmaStream *strm, uint64_t memlimit, uint32_t flags);
+typedef int (*TCDebLzmaCode)(TCDebLzmaStream *strm, int action);
+typedef void (*TCDebLzmaEnd)(TCDebLzmaStream *strm);
+
+typedef struct { const void *src; size_t size; size_t pos; } TCDebZstdIn;
+typedef struct { void *dst; size_t size; size_t pos; } TCDebZstdOut;
+typedef void *(*TCDebZstdCreate)(void);
+typedef size_t (*TCDebZstdFree)(void *ds);
+typedef size_t (*TCDebZstdInit)(void *ds);
+typedef size_t (*TCDebZstdStream)(void *ds, TCDebZstdOut *out, TCDebZstdIn *in);
+typedef unsigned (*TCDebZstdIsError)(size_t code);
+
+static void *TCDebOpenLib(const char * const *paths, size_t count) {
+    for (size_t i = 0; i < count; ++i) {
+        void *lib = dlopen(paths[i], RTLD_LAZY);
+        if (lib) return lib;
+    }
+    return NULL;
+}
+
+// Decodes data.tar.xz. The liblzma decoder is loaded from the system or the
+// rootless bootstrap, not linked at build time.
+static NSData *TCDecompressXZ(NSData *input, NSError **error) {
+    const char *paths[] = {
+        "/usr/lib/liblzma.5.dylib", "/usr/lib/liblzma.dylib",
+        "/var/jb/usr/lib/liblzma.5.dylib", "/var/jb/usr/lib/liblzma.dylib",
+        "liblzma.5.dylib", "liblzma.dylib",
+    };
+    void *lib = TCDebOpenLib(paths, sizeof(paths) / sizeof(paths[0]));
+    if (!lib) {
+        if (error) *error = TCDebError(43,
+            @"data.tar.xz needs liblzma, which is not available on this device");
+        return nil;
+    }
+    TCDebLzmaStreamDecoder pDecode = (TCDebLzmaStreamDecoder)dlsym(lib, "lzma_stream_decoder");
+    TCDebLzmaCode pCode = (TCDebLzmaCode)dlsym(lib, "lzma_code");
+    TCDebLzmaEnd pEnd = (TCDebLzmaEnd)dlsym(lib, "lzma_end");
+    if (!pDecode || !pCode || !pEnd) {
+        dlclose(lib);
+        if (error) *error = TCDebError(44, @"could not load the xz decoder");
+        return nil;
+    }
+    TCDebLzmaStream s;
+    memset(&s, 0, sizeof(s));
+    s.next_in = input.bytes;
+    s.avail_in = input.length;
+    if (pDecode(&s, 128ull * 1024 * 1024, 0) != 0) {
+        dlclose(lib);
+        if (error) *error = TCDebError(45, @"could not start the xz decoder");
+        return nil;
+    }
+    NSMutableData *out = [NSMutableData data];
+    uint8_t buf[262144];
+    const NSUInteger maxOut = 1024 * 1024 * 1024;
+    int rc = 0;
+    do {
+        s.next_out = buf;
+        s.avail_out = sizeof(buf);
+        rc = pCode(&s, 3 /* LZMA_FINISH */);
+        size_t produced = sizeof(buf) - s.avail_out;
+        if (produced) [out appendBytes:buf length:produced];
+        if (out.length > maxOut) { rc = -1; break; }
+    } while (rc == 0);
+    pEnd(&s);
+    dlclose(lib);
+    if (rc != 1) {
+        if (error) *error = TCDebError(46, @"data.tar.xz could not be decompressed");
+        return nil;
+    }
+    return out;
+}
+
+// Decodes data.tar.zst when libzstd is present on the device.
+static NSData *TCDecompressZstd(NSData *input, NSError **error) {
+    const char *paths[] = {
+        "/usr/lib/libzstd.1.dylib", "/usr/lib/libzstd.dylib",
+        "/var/jb/usr/lib/libzstd.1.dylib", "/var/jb/usr/lib/libzstd.dylib",
+        "libzstd.1.dylib", "libzstd.dylib",
+    };
+    void *lib = TCDebOpenLib(paths, sizeof(paths) / sizeof(paths[0]));
+    if (!lib) {
+        if (error) *error = TCDebError(47,
+            @"data.tar.zst needs libzstd, which is not available on this device");
+        return nil;
+    }
+    TCDebZstdCreate pCreate = (TCDebZstdCreate)dlsym(lib, "ZSTD_createDStream");
+    TCDebZstdFree pFree = (TCDebZstdFree)dlsym(lib, "ZSTD_freeDStream");
+    TCDebZstdInit pInit = (TCDebZstdInit)dlsym(lib, "ZSTD_initDStream");
+    TCDebZstdStream pStream = (TCDebZstdStream)dlsym(lib, "ZSTD_decompressStream");
+    TCDebZstdIsError pIsError = (TCDebZstdIsError)dlsym(lib, "ZSTD_isError");
+    if (!pCreate || !pFree || !pInit || !pStream) {
+        dlclose(lib);
+        if (error) *error = TCDebError(48, @"could not load the zstd decoder");
+        return nil;
+    }
+    void *ds = pCreate();
+    if (!ds) {
+        dlclose(lib);
+        if (error) *error = TCDebError(49, @"could not start the zstd decoder");
+        return nil;
+    }
+    pInit(ds);
+    TCDebZstdIn in = { input.bytes, input.length, 0 };
+    NSMutableData *out = [NSMutableData data];
+    uint8_t buf[262144];
+    const NSUInteger maxOut = 1024 * 1024 * 1024;
+    BOOL failed = NO;
+    for (;;) {
+        TCDebZstdOut o = { buf, sizeof(buf), 0 };
+        size_t ret = pStream(ds, &o, &in);
+        if (pIsError && pIsError(ret)) { failed = YES; break; }
+        if (o.pos) [out appendBytes:buf length:o.pos];
+        if (out.length > maxOut) { failed = YES; break; }
+        if (ret == 0) break;
+        if (in.pos >= in.size && o.pos == 0) { failed = YES; break; }
+    }
+    pFree(ds);
+    dlclose(lib);
+    if (failed || out.length == 0) {
+        if (error) *error = TCDebError(50, @"data.tar.zst could not be decompressed");
+        return nil;
+    }
+    return out;
 }
 
 NSData *TCGunzipData(NSData *data, NSError **error) {
@@ -221,11 +440,23 @@ NSArray<TCDebPackage *> *TCParsePackagesIndex(NSData *data, NSString *repoURL,
 
 - (nullable NSData *)decompressArchiveMember:(NSData *)member error:(NSError **)error {
     const uint8_t *b = member.bytes;
-    if (member.length >= 2 && b[0] == 0x1f && b[1] == 0x8b)
+    NSUInteger len = member.length;
+    if (len >= 2 && b[0] == 0x1f && b[1] == 0x8b)
         return TCGunzipData(member, error);
     // Uncompressed tar has "ustar" at 257.
-    if (member.length > 262 && memcmp(b + 257, "ustar", 5) == 0)
+    if (len > 262 && memcmp(b + 257, "ustar", 5) == 0)
         return member;
+    // xz container: FD 37 7A 58 5A 00
+    if (len >= 6 && b[0] == 0xfd && b[1] == 0x37 && b[2] == 0x7a &&
+        b[3] == 0x58 && b[4] == 0x5a && b[5] == 0x00)
+        return TCDecompressXZ(member, error);
+    // zstd frame: 28 B5 2F FD (little-endian magic)
+    if (len >= 4 && b[0] == 0x28 && b[1] == 0xb5 && b[2] == 0x2f && b[3] == 0xfd)
+        return TCDecompressZstd(member, error);
+    // LZMA alone header: 1 byte properties + 4 bytes dict size + 8 bytes size.
+    if (len >= 13 && b[0] <= 224)
+        return TCDecompressLzmaAlone(member, error);
+    if (error) *error = TCDebError(51, @"unsupported data.tar compression");
     return nil;
 }
 
@@ -238,7 +469,8 @@ NSArray<TCDebPackage *> *TCParsePackagesIndex(NSData *data, NSString *repoURL,
         [NSString stringWithFormat:@".tc-archive-%@", NSUUID.UUID.UUIDString]];
     [NSFileManager.defaultManager createDirectoryAtPath:scratch
                                 withIntermediateDirectories:YES attributes:nil error:nil];
-    NSData *plain = [self decompressArchiveMember:archiveData error:nil];
+    NSError *decompError = nil;
+    NSData *plain = [self decompressArchiveMember:archiveData error:&decompError];
     NSString *archivePath = [scratch stringByAppendingPathComponent:@"archive.tar"];
     NSData *toWrite = plain ?: archiveData;
     if (![toWrite writeToFile:archivePath atomically:YES]) {
@@ -268,7 +500,8 @@ NSArray<TCDebPackage *> *TCParsePackagesIndex(NSData *data, NSString *repoURL,
         }
         if (spawned != 0) {
             [NSFileManager.defaultManager removeItemAtPath:scratch error:nil];
-            if (error) *error = TCDebError(3, @"unsupported deb compression or tar extraction failed");
+            if (error) *error = decompError ?: TCDebError(3,
+                @"unsupported deb compression or tar extraction failed");
             return NO;
         }
     } else {
@@ -380,9 +613,10 @@ NSArray<TCDebPackage *> *TCParsePackagesIndex(NSData *data, NSString *repoURL,
         return nil;
     }
     NSData *archive = members[key];
-    NSData *plain = [self decompressArchiveMember:archive error:nil];
+    NSError *decompError = nil;
+    NSData *plain = [self decompressArchiveMember:archive error:&decompError];
     if (!plain) {
-        // Use tar to read control when compressed with xz/lzma.
+        // Use tar to read control when compressed with an external format.
         NSString *tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:
             NSUUID.UUID.UUIDString];
         [NSFileManager.defaultManager createDirectoryAtPath:tmp
@@ -391,7 +625,7 @@ NSArray<TCDebPackage *> *TCParsePackagesIndex(NSData *data, NSString *repoURL,
         [archive writeToFile:arc atomically:YES];
         const char *tar = access("/usr/bin/tar", X_OK) == 0 ? "/usr/bin/tar" : "/bin/tar";
         if (access(tar, X_OK) != 0) {
-            if (error) *error = TCDebError(5, @"unsupported control compression");
+            if (error) *error = decompError ?: TCDebError(5, @"unsupported control compression");
             return nil;
         }
         pid_t pid = 0;
