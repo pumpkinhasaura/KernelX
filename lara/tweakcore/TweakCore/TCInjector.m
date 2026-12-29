@@ -3,9 +3,8 @@
 #import "TCProcess.h"
 #import "TCVirtualFS.h"
 #import "TCDeb.h"
-#import "duo_milestone.h"
-#import "duo_worker_io.h"
-#import "krw.h"
+#import "../../kexploit/TaskRop/RemoteCall.h"
+#import <dlfcn.h>
 #import <signal.h>
 #import <dispatch/dispatch.h>
 #import <limits.h>
@@ -82,7 +81,7 @@ static NSError *TCInjectError(NSInteger code, NSString *message) {
                     error:(NSError **)error {
     TCKernel *kernel = TCKernel.shared;
     if (!kernel.ready) {
-        if (error) *error = TCInjectError(1, @"KRW is not ready");
+        if (error) *error = TCInjectError(1, @"Kernel access is not ready. Run the KernelX exploit first.");
         return NO;
     }
     TCProcessInfo *proc = [TCProcess.shared processForPID:pid];
@@ -95,81 +94,36 @@ static NSError *TCInjectError(NSInteger code, NSString *message) {
             @"dylib not found: %@", path]);
         return NO;
     }
-    TCSetDuoInjectionTarget(pid, proc.name.UTF8String);
-    if (!hvkrw_duo_remotecall_milestone_is_supported()) {
-        if (error) *error = TCInjectError(4, @"target has no valid TweakCore executor profile");
+    // Use KernelX's RemoteCall engine (the same one the KernelX tweaks use).
+    // Its exception-reply session and offsets come from the signed profile, so
+    // injection works on every phone the KernelX exploit supports.
+    RemoteCall *remote = [[RemoteCall alloc] initWithProcess:proc.name
+                                           useMigFilterBypass:NO];
+    if (!remote) {
+        NSString *reason = [RemoteCall lastInitError] ?: @"RemoteCall init failed";
+        if (error) *error = TCInjectError(4, reason);
         return NO;
     }
-    NSError *pacError = nil;
-    if (!hvkrw_duo_pac_self_test(NULL, &pacError)) {
-        if (error) *error = pacError;
-        return NO;
-    }
-
-    // The worker server is one-shot by design; give each injection its own
-    // authenticated foreground worker thread.
-    RCDuoWorkerIOPrepareLocalToken();
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        RCDuoWorkerIOServer();
-    });
-    usleep(150000);
-
-    RCDuoWorkerIO io = {.fd = -1};
-    NSError *operationError = nil;
-    if (!RCDuoWorkerIOConnect(&io, NULL, &operationError)) {
-        if (error) *error = operationError;
-        return NO;
-    }
-    if (!hvkrw_duo_attach_worker_io(&io, &operationError)) {
-        RCDuoWorkerIOClose(&io);
-        if (error) *error = operationError;
-        return NO;
-    }
-    __block BOOL started = NO;
-    // Keep the Duo session on a dedicated thread so its exception loop can
-    // stay decoupled from the caller and be stopped cleanly afterwards.
-    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
-    __block NSError *startError = nil;
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        started = hvkrw_duo_general_session_start(
-            ^(NSString *line) { if (logBlock) logBlock(line); }, &startError);
-        dispatch_semaphore_signal(sem);
-    });
-    dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
-    if (!started) {
-        hvkrw_duo_detach_worker_io();
-        RCDuoWorkerIOClose(&io);
-        if (error) *error = startError ?: TCInjectError(5, @"target executor session failed");
-        return NO;
-    }
-
-    BOOL ok = NO;
-    size_t length = strlen(path.UTF8String) + 1;
-    uint64_t mallocArgs[8] = {length, 0, 0, 0, 0, 0, 0, 0};
-    uint64_t remoteString = 0;
-    if (hvkrw_duo_general_call_name("malloc", mallocArgs, &remoteString,
-                                  &operationError) && remoteString) {
-        if (hvkrw_duo_general_write(remoteString, path.UTF8String, length,
-                                  &operationError)) {
-            uint64_t dlArgs[8] = {remoteString, 2 /* RTLD_NOW */, 0, 0, 0, 0, 0, 0};
-            uint64_t handle = 0;
-            ok = hvkrw_duo_general_call_name("dlopen", dlArgs, &handle,
-                                           &operationError) && handle != 0;
-            if (!ok && !operationError)
-                operationError = TCInjectError(6,
-                    @"target dlopen returned NULL (missing/invalid dylib)");
+    uint64_t remotePath = 0;
+    uint64_t handle = 0;
+    @try {
+        remotePath = remote_alloc_str(remote, path.UTF8String);
+        if (remotePath) {
+            uint64_t args[2] = { remotePath, 2 /* RTLD_NOW */ };
+            handle = [remote doRemoteCallStableWithTimeout:5
+                                               functionName:(char *)"dlopen"
+                                            functionPointer:(void *)dlopen
+                                                      args:args
+                                                  argCount:2];
         }
-    }
-
-    hvkrw_duo_general_session_stop();
-    hvkrw_duo_detach_worker_io();
-    if (io.fd >= 0) {
-        RCDuoWorkerIOQuiesce(&io, NULL);
-        RCDuoWorkerIOClose(&io);
-    }
-    if (!ok) {
-        if (error) *error = operationError ?: TCInjectError(7, @"injection failed");
-        return NO;
+        if (!handle) {
+            if (error) *error = TCInjectError(6, remote.lastError
+                ?: [NSString stringWithFormat:
+                    @"dlopen failed in %@ (missing/invalid dylib)", proc.name]);
+            return NO;
+        }
+    } @finally {
+        [remote destroyRemoteCall];
     }
     if (logBlock) logBlock([NSString stringWithFormat:@"Injected %@ into %@ (%d)",
         path.lastPathComponent, proc.name, pid]);

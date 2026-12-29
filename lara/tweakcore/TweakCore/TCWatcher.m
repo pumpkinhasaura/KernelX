@@ -30,6 +30,7 @@ static pthread_once_t gTCWatcherLogOnce = PTHREAD_ONCE_INIT;
 static pthread_mutex_t gTCWatcherLogLock = PTHREAD_MUTEX_INITIALIZER;
 static NSString *gTCWatcherLogPath;
 static _Atomic BOOL gTCWatcherStarted = NO;
+static NSString *const kTCWatcherVersion = @"tweakcore-lara-1";
 
 static void TCLogInit(void) {
     gTCWatcherLogPath = [TCVirtualFS.shared.rootPath
@@ -150,6 +151,7 @@ static NSString *TCWatcherDispatchCommand(NSString *command) {
     NSString *trimmed = [command stringByTrimmingCharactersInSet:
         NSCharacterSet.whitespaceAndNewlineCharacterSet];
     if ([trimmed isEqualToString:@"PING"]) return @"PONG";
+    if ([trimmed isEqualToString:@"VERSION"]) return [@"OK " stringByAppendingString:kTCWatcherVersion];
     if ([trimmed isEqualToString:@"STATUS"]) {
         TCKernel *k = TCKernel.shared;
         return [NSString stringWithFormat:@"OK ready=%d slide=0x%llx base=0x%llx profile=%@",
@@ -277,35 +279,35 @@ static void TCWatcherHandleClient(int client) {
 
 - (BOOL)ensureRunning:(NSError **)error {
     [TCVirtualFS.shared prepareDirectories:nil];
-    if ([self sendCommand:@"PING" error:nil] != nil) return YES;
-    if (!atomic_exchange_explicit(&gTCWatcherStarted, YES,
-                                  memory_order_acq_rel)) {
-        char exe[PATH_MAX] = {0};
-        uint32_t size = sizeof(exe);
-        if (_NSGetExecutablePath(exe, &size) == 0) {
-            pid_t pid = 0;
-            const char *argv[] = {exe, "--tc-watcher", NULL};
-            posix_spawnattr_t attr;
-            posix_spawnattr_init(&attr);
-            posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETSID);
-            int rc = posix_spawn(&pid, exe, NULL, &attr,
-                                 (char *const *)argv, environ);
-            posix_spawnattr_destroy(&attr);
-            if (rc == 0) TCTweakCoreWatcherLog(
-                [NSString stringWithFormat:@"Spawned detached watcher pid=%d", pid]);
-        }
-        if ([self sendCommand:@"PING" error:nil] == nil) {
-            dispatch_async(dispatch_get_global_queue(
-                QOS_CLASS_USER_INITIATED, 0), ^{
-                [TCWatcher runServerForever];
-            });
-            for (int i = 0; i < 20; ++i) {
-                if ([self sendCommand:@"PING" error:nil]) break;
-                usleep(50000);
-            }
+    NSString *version = [self sendCommand:@"VERSION" error:nil];
+    if ([version isEqualToString:[@"OK " stringByAppendingString:kTCWatcherVersion]])
+        return YES;
+    // Stop an older detached watcher (from an older KernelX build) so this
+    // app's watcher can share the current KernelX kernel session.
+    if ([self sendCommand:@"PING" error:nil] != nil) {
+        [self sendCommand:@"SHUTDOWN" error:nil];
+        for (int i = 0; i < 30; ++i) {
+            if ([self sendCommand:@"PING" error:nil] == nil) break;
+            usleep(50000);
         }
     }
-    if ([self sendCommand:@"PING" error:nil]) return YES;
+    // Run the watcher server inside this process so it uses the same KernelX
+    // kernel read/write session and RemoteCall engine as the KernelX tab.
+    if (!atomic_exchange_explicit(&gTCWatcherStarted, YES,
+                                  memory_order_acq_rel)) {
+        dispatch_async(dispatch_get_global_queue(
+            QOS_CLASS_USER_INITIATED, 0), ^{
+            [TCWatcher runServerForever];
+        });
+    }
+    for (int i = 0; i < 40; ++i) {
+        if ([self sendCommand:@"PING" error:nil]) {
+            version = [self sendCommand:@"VERSION" error:nil];
+            if ([version isEqualToString:[@"OK " stringByAppendingString:kTCWatcherVersion]])
+                return YES;
+        }
+        usleep(50000);
+    }
     if (error) *error = [NSError errorWithDomain:@"TweakCore.Watcher"
         code:5 userInfo:@{NSLocalizedDescriptionKey: @"watcher failed to start"}];
     return NO;

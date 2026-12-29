@@ -96,7 +96,7 @@ final class TweakCoreModel: ObservableObject {
                 return
             }
             DispatchQueue.main.async {
-                self.appendLog("Watcher ready; starting TweakCore Terminus KRW…")
+                self.appendLog("Watcher ready; starting KernelX kernel access…")
             }
             let response = watcher.tcSend("EXPLOIT")
             DispatchQueue.main.async {
@@ -104,7 +104,7 @@ final class TweakCoreModel: ObservableObject {
                 if let response = response, response.hasPrefix("OK") {
                     self.statusText = "TweakCore kernel access ready"
                     self.appendLog("[TweakCore] \(response)")
-                    self.appendLog("TweakCore hooks and path shim installed into SpringBoard.")
+                    self.appendLog("TweakCore hook installed into SpringBoard.")
                     self.refreshInstalled()
                 } else {
                     let message = response ?? "Exploit failed"
@@ -355,7 +355,7 @@ struct TweakCoreView: View {
             } header: {
                 HeaderLabel(text: "TweakCore", icon: "shippingbox")
             } footer: {
-                Text("TweakCore runs its own Terminus exploit and watcher session. It injects rootless .deb tweaks into mobile processes. Run it separately from the KernelX exploit session on the KernelX tab.")
+                Text("TweakCore reuses KernelX's kernel access and RemoteCall engine, so it supports the same phones as the KernelX exploit. Run the KernelX exploit on the KernelX tab first, then tap Run TweakCore Exploit. TweakCore injects rootless .deb tweaks into mobile processes.")
             }
 
             Section("Package Manager") {

@@ -1,6 +1,8 @@
 #import "TCProcess.h"
+#include <string.h>
 #import "TCKernel.h"
 #import "offsets_24a94425.h"
+#import "../../kexploit/offsets_profile.h"
 
 // Process list offsets come from the running device's verified RemoteCall
 // target table, so every profile TweakCore supports can enumerate processes.
@@ -45,6 +47,20 @@ typedef struct {
 }
 
 - (const KRWDuoRemoteCallOffsets *)procOffsets {
+    // Use KernelX's active signed profile. Fall back to TweakCore's old exact
+    // target table only when the profile globals are not loaded.
+    static KRWDuoRemoteCallOffsets offsets;
+    if (gProfileExtra.allproc && gTerminusProfile.rc_proc_pid &&
+        gTerminusProfile.rc_proc_name) {
+        memset(&offsets, 0, sizeof(offsets));
+        offsets.allproc = gProfileExtra.allproc;
+        offsets.proc_list_next = gTerminusProfile.rc_proc_list_next;
+        offsets.proc_pid = gTerminusProfile.rc_proc_pid;
+        offsets.proc_name = gTerminusProfile.rc_proc_name;
+        offsets.proc_ro = gTerminusProfile.rc_proc_ro;
+        offsets.proc_pid_hash_link = gTerminusProfile.rc_proc_pid_hash_link;
+        return &offsets;
+    }
     return KRWDuoRemoteCallOffsetsForCurrentTarget();
 }
 
