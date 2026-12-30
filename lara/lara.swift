@@ -28,6 +28,7 @@ struct lara: App {
     @AppStorage("showFMInTabs") private var showfmintabs: Bool = true
     @AppStorage("logsdisplaymode") private var logsdisplaymode: logsdisplaymode = .toolbar
     @State private var selectedtab: taboptions = .applying
+    @State private var autoKeepAliveStarted = false
     @AppStorage("hasAcknowledgedWarning") private var hasAcknowledgedWarning = false
     
     init() {
@@ -611,25 +612,26 @@ struct lara: App {
     private func handleScenePhase(_ phase: ScenePhase) {
         switch phase {
         case .inactive:
-            // App-switcher force-quit sends SIGKILL after .inactive without a
-            // .background or willTerminate callback.  Suspend RemoteCall and
-            // restore/close the kernel socket carrier here so process death
-            // cannot leave SpringBoard/kernel state wedged (#94).  The
-            // exploit context stays alive and foreground only resumes the
-            // carrier + RemoteCall (never a full ds_run re-init).
-            print("[lifecycle] scene inactive: suspending RemoteCall/carrier")
+            // Transient inactive (Control Center, app switcher, alerts) must
+            // not tear down RemoteCall: doing so made returning to the app
+            // freeze until RemoteCall was rebuilt.
+            print("[lifecycle] scene inactive: keeping session, suspending carrier")
             fflush(stdout)
-            handlebg("inactive")
+            mgr.suspendCarrierOnInactive()
 
         case .background:
             print("[lifecycle] scene background")
             fflush(stdout)
-            handlebg("background")
+            handleBackgroundKeepAlive()
             if !CommandLine.arguments.contains("-lifetest") && !CommandLine.arguments.contains("-sysinit") && !CommandLine.arguments.contains("-sigtermtest") { globallogger.stopcapture() }
 
         case .active:
             print("[lifecycle] scene active")
             fflush(stdout)
+            if autoKeepAliveStarted {
+                autoKeepAliveStarted = false
+                if kaenabled && !KeepAliveManager.shared.enabled { toggleka() }
+            }
             if !CommandLine.arguments.contains("-lifetest") && !CommandLine.arguments.contains("-sysinit") && !CommandLine.arguments.contains("-sigtermtest") { globallogger.capture() }
             iconthememgr.startPendingFixupIfPossible()
             mgr.handleSceneBecameActive()
@@ -641,36 +643,20 @@ struct lara: App {
             break
         }
     }
-    
-    private func handlebg(_ reason: String) {
-        print("[lifecycle] handlebg start reason=\(reason) dsrunning=\(mgr.dsrunning) dsready=\(mgr.dsready) rcready=\(mgr.rcready) inFlight=\(mgr.lifecycleTeardownInFlight)")
-        fflush(stdout)
-        // Keep the kernel exploit/KRW/socket carrier alive across background,
-        // but stop the SpringBoard RemoteCall session + status overlays before
-        // iOS suspends us.  This avoids a dead synthetic worker/exception port
-        // if the app is killed from the app switcher (#94).
-        var bgTask = UIBackgroundTaskIdentifier.invalid
-        bgTask = UIApplication.shared.beginBackgroundTask(
-            withName: "lara-lifecycle-suspend", expirationHandler: {
-                if bgTask != .invalid {
-                    UIApplication.shared.endBackgroundTask(bgTask)
-                    bgTask = .invalid
-                }
-            })
-        mgr.suspendForBackground {
-            if bgTask != .invalid {
-                UIApplication.shared.endBackgroundTask(bgTask)
-                bgTask = .invalid
-            }
-        }
-        print("[lifecycle] handlebg returned")
-        fflush(stdout)
-    }
 
-    private func endbgtask(_ task: inout UIBackgroundTaskIdentifier) {
-        guard task != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(task)
-        task = .invalid
+    // Keep KernelX running in the background so live tweaks keep updating and
+    // coming back to the app is instant. The silent audio loop stops iOS from
+    // suspending the process; the RemoteCall session is not torn down, only
+    // the kernel socket carrier is closed while away.
+    private func handleBackgroundKeepAlive() {
+        print("[lifecycle] background keepalive dsready=\(mgr.dsready) dsrunning=\(mgr.dsrunning) rcready=\(mgr.rcready) inFlight=\(mgr.lifecycleTeardownInFlight)")
+        fflush(stdout)
+        guard mgr.dsready, !mgr.lifecycleTeardownInFlight, !mgr.backgroundSuspendInFlight else { return }
+        if !kaenabled && !KeepAliveManager.shared.enabled {
+            toggleka()
+            autoKeepAliveStarted = kaenabled
+        }
+        mgr.enterBackgroundKeepAlive()
     }
 }
 

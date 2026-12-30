@@ -747,7 +747,7 @@ static bool cyl_install(const CylHome *home, NSDictionary *table, double width, 
     return ok;
 }
 
-bool cylinder_apply_in_session(NSString *setting)
+static bool cyl_apply_now(NSString *setting)
 {
     NSArray<NSString *> *effects = cyl_chosen(setting);
     CylHome home;
@@ -797,7 +797,18 @@ bool cylinder_apply_in_session(NSString *setting)
     return true;
 }
 
-bool cylinder_stop_in_session(void)
+// Every remote message otherwise pays the shared 50 ms settle delay. Installing
+// an effect issues hundreds of messages, so it looked like it was applying
+// forever. Run the install without the settle and restore it afterwards.
+bool cylinder_apply_in_session(NSString *setting)
+{
+    uint32_t settle = r_settle_us(0);
+    bool ok = cyl_apply_now(setting);
+    r_settle_us(settle);
+    return ok;
+}
+
+static bool cyl_stop_now(void)
 {
     CylHome home;
     if (!cyl_find_home(&home)) return false;
@@ -805,6 +816,14 @@ bool cylinder_stop_in_session(void)
     bool ok = cyl_remove(&home);
     if (!ok) log_user("[CYLINDER] The effect couldn't be removed cleanly; a respring clears it.\n");
     else if (had) log_user("[CYLINDER] Pages scroll normally again.\n");
+    return ok;
+}
+
+bool cylinder_stop_in_session(void)
+{
+    uint32_t settle = r_settle_us(0);
+    bool ok = cyl_stop_now();
+    r_settle_us(settle);
     return ok;
 }
 

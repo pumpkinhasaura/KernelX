@@ -83,7 +83,7 @@ struct NSBarView: View {
     }
 
     private func applyOnce() {
-        guard !inFlight, mgr.rcready, !mgr.appInBackground, let proc = cyProcPtr(mgr) else {
+        guard !inFlight, mgr.rcready, let proc = cyProcPtr(mgr) else {
             lastResult = L("RemoteCall on SpringBoard is not ready.")
             return
         }

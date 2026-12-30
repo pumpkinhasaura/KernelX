@@ -4,8 +4,8 @@
 //
 //  One SpringBoard Tweaks hub. Combines the Facet SpringBoard Tweaks page,
 //  Passcode Themes (Facet), Screen Resolution, Lock Screen Footnote,
-//  RemoteCall Customizer, Glass Control, SpringBoard Customizer,
-//  MobileGestalt, Fluidity, Cylinder and all Cyanide Home / SpringBoard /
+//  RemoteCall Customizer, Glass Control, MobileGestalt, Fluidity, Cylinder
+//  and all Cyanide Home / SpringBoard /
 //  Lock Screen / System tweaks. Carrier Alias and the status bar overlays
 //  live in the Status Bar hub.
 //
@@ -20,8 +20,6 @@ struct SpringBoardTweaksHubView: View {
         List {
             Section(header: HeaderLabel(text: "SpringBoard", icon: "house")) {
                 NavigationLink("SpringBoard Tweaks", destination: KXSpringBoardTweaksScreen())
-                NavigationLink("SpringBoard Customizer", destination: SpringBoardView(mgr: mgr))
-                    .disabled(!mgr.vfsready)
                 NavigationLink("RemoteCall Customizer", destination: RemoteView(mgr: mgr))
                     .disabled(!mgr.rcready)
                 NavigationLink("Glass Control (Glasser)", destination: GlassControlView(mgr: mgr))

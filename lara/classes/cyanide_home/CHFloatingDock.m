@@ -210,17 +210,45 @@ static bool floatingdock_patch_gate(uint64_t controllerCls,
 
 static uint64_t floatingdock_create_controller(uint64_t iconController, uint64_t scene)
 {
-    if (r_responds(iconController, "createFloatingDockControllerForWindowScene:")) {
-        return r_msg2_main(iconController, "createFloatingDockControllerForWindowScene:", scene, 0, 0, 0);
+    static const char *const createSel = "createFloatingDockControllerForWindowScene:";
+    enum { HOLDER_CAP = 8 };
+    uint64_t holders[HOLDER_CAP] = {0};
+    int count = 0;
+    if (r_is_objc_ptr(iconController)) holders[count++] = iconController;
+    if (r_is_objc_ptr(scene)) {
+        if (r_responds(scene, "homeScreenController")) {
+            uint64_t home = r_msg2(scene, "homeScreenController", 0, 0, 0, 0);
+            if (r_is_objc_ptr(home) && count < HOLDER_CAP) holders[count++] = home;
+        }
+        // Newer SpringBoard builds keep the home screen controller on the
+        // scene delegate instead of the scene itself.
+        if (r_responds(scene, "delegate")) {
+            uint64_t del = r_msg2(scene, "delegate", 0, 0, 0, 0);
+            if (r_is_objc_ptr(del) && r_responds(del, "homeScreenController") && count < HOLDER_CAP) {
+                uint64_t home = r_msg2(del, "homeScreenController", 0, 0, 0, 0);
+                if (r_is_objc_ptr(home)) holders[count++] = home;
+            }
+            if (r_is_objc_ptr(del) && r_responds(del, createSel) && count < HOLDER_CAP) holders[count++] = del;
+        }
+        if (r_responds(scene, "windowScene")) {
+            uint64_t windowScene = r_msg2(scene, "windowScene", 0, 0, 0, 0);
+            if (r_is_objc_ptr(windowScene) && r_responds(windowScene, "homeScreenController") && count < HOLDER_CAP) {
+                uint64_t home = r_msg2(windowScene, "homeScreenController", 0, 0, 0, 0);
+                if (r_is_objc_ptr(home)) holders[count++] = home;
+            }
+        }
+        if (r_responds(scene, createSel) && count < HOLDER_CAP) holders[count++] = scene;
     }
-
-    if (!r_responds(scene, "homeScreenController")) return 0;
-    uint64_t homeScreenController = r_msg2(scene, "homeScreenController", 0, 0, 0, 0);
-    if (!r_is_objc_ptr(homeScreenController) ||
-        !r_responds(homeScreenController, "createFloatingDockControllerForWindowScene:")) {
-        return 0;
+    for (int i = 0; i < count; i++) {
+        uint64_t holder = holders[i];
+        if (!r_is_objc_ptr(holder) || !r_responds(holder, createSel)) continue;
+        uint64_t controller = r_msg2_main(holder, createSel, scene, 0, 0, 0);
+        if (r_is_objc_ptr(controller)) {
+            ch_logf("[FLOATING-DOCK] created controller from holder 0x%llx\n", holder);
+            return controller;
+        }
     }
-    return r_msg2_main(homeScreenController, "createFloatingDockControllerForWindowScene:", scene, 0, 0, 0);
+    return 0;
 }
 
 static uint64_t floatingdock_view_controller(uint64_t controller)

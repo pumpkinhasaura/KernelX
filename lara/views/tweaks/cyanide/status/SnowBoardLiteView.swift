@@ -8,11 +8,15 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 
+@_silgen_name("settings_sbl_preview_images_for_theme")
+private func settings_sbl_preview_images_for_theme(_ theme: NSDictionary?, _ builtIn: Bool, _ limit: UInt) -> Unmanaged<NSArray>?
+
 struct SnowBoardLiteView: View {
     @ObservedObject var mgr: laramgr
     @State private var themes: [[String: Any]] = []
     @State private var selectedID: String = UserDefaults.standard.string(forKey: "SnowBoardLiteSelectedThemeID") ?? "builtin-ios6"
     @State private var status = ""
+    @State private var applying = false
     @State private var showFolderImporter = false
     @State private var showArchiveImporter = false
 
@@ -30,7 +34,7 @@ struct SnowBoardLiteView: View {
 
     var body: some View {
         List {
-            Section(header: HeaderLabel(text: L("Selected Theme"), icon: "paintpalette")) {
+            Section(header: HeaderLabel(text: L("Selected Theme"), icon: "snowflake")) {
                 HStack {
                     Text(L("Current"))
                     Spacer()
@@ -40,9 +44,13 @@ struct SnowBoardLiteView: View {
                 Button {
                     applyTheme()
                 } label: {
-                    Label(L("Apply Theme in SpringBoard"), systemImage: "play.fill")
+                    HStack {
+                        Label(L("Apply Theme in SpringBoard"), systemImage: "play.fill")
+                        Spacer()
+                        if applying { ProgressView() }
+                    }
                 }
-                .disabled(!mgr.rcready || !cy_sbl_has_selected())
+                .disabled(!mgr.rcready || applying || !cy_sbl_has_selected())
                 Button(role: .destructive) {
                     stopTheme()
                 } label: {
@@ -54,14 +62,14 @@ struct SnowBoardLiteView: View {
                 }
             }
 
-            Section(header: HeaderLabel(text: L("Themes"), icon: "square.grid.2x2")) {
-                themeRow(id: "builtin-ios6", name: L("iOS 6 Theme"), builtIn: true, iconsPath: nil)
+            Section(header: HeaderLabel(text: L("Themes"), icon: "snowflake")) {
+                themeRow(id: "builtin-ios6", name: L("iOS 6 Theme"), builtIn: true, theme: nil)
                 ForEach(themes.indices, id: \.self) { i in
                     let t = themes[i]
                     themeRow(id: t["id"] as? String ?? "",
                              name: t["name"] as? String ?? L("Theme"),
                              builtIn: false,
-                             iconsPath: t["iconsPath"] as? String)
+                             theme: t)
                         .swipeActions {
                             Button(role: .destructive) {
                                 deleteTheme(at: i)
@@ -100,25 +108,30 @@ struct SnowBoardLiteView: View {
         }
     }
 
-    private func themeRow(id: String, name: String, builtIn: Bool, iconsPath: String?) -> some View {
-        Button {
+    private func previews(for theme: [String: Any]?, builtIn: Bool) -> [UIImage] {
+        let nsTheme = theme.map { $0 as NSDictionary }
+        guard let raw = settings_sbl_preview_images_for_theme(nsTheme, builtIn, 4) else { return [] }
+        return (raw.takeUnretainedValue() as? [UIImage]) ?? []
+    }
+
+    private func themeRow(id: String, name: String, builtIn: Bool, theme: [String: Any]?) -> some View {
+        let images = previews(for: theme, builtIn: builtIn)
+        return Button {
             selectedID = id
             UserDefaults.standard.set(id, forKey: "SnowBoardLiteSelectedThemeID")
         } label: {
             HStack(spacing: 10) {
-                if !builtIn, let iconsPath {
+                if !images.isEmpty {
                     HStack(spacing: 4) {
-                        ForEach(previewIDs.prefix(4), id: \.self) { bid in
-                            if let img = UIImage(contentsOfFile: iconsPath + "/" + bid + ".png") {
-                                Image(uiImage: img)
-                                    .resizable()
-                                    .frame(width: 28, height: 28)
-                                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                            }
+                        ForEach(Array(images.enumerated()), id: \.offset) { _, img in
+                            Image(uiImage: img)
+                                .resizable()
+                                .frame(width: 28, height: 28)
+                                .clipShape(RoundedRectangle(cornerRadius: 6))
                         }
                     }
                 } else {
-                    Image(systemName: "photo.stack")
+                    Image(systemName: builtIn ? "snowflake" : "photo.stack")
                         .frame(width: 60)
                 }
                 Text(name).lineLimit(1)
@@ -164,9 +177,11 @@ struct SnowBoardLiteView: View {
         UserDefaults.standard.set(selectedID, forKey: "SnowBoardLiteSelectedThemeID")
         UserDefaults.standard.set(true, forKey: "SnowBoardLiteEnabled")
         status = L("Applying theme…")
+        applying = true
         DispatchQueue.global(qos: .userInitiated).async {
             let ok = cy_sbl_apply(proc)
             DispatchQueue.main.async {
+                applying = false
                 status = ok ? L("Theme applied.") : L("Theme apply failed. Check the log.")
                 mgr.logmsg("[SnowBoard Lite] apply ok=\(ok)")
             }

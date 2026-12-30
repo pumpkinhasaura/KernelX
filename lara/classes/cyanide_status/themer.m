@@ -2295,9 +2295,10 @@ bool themer_apply_data_in_session(NSDictionary<NSString *, NSData *> *imageDataB
     uint64_t lvs[LV_CAP];
     int nlv = sb_collect_views_in_windows_main(listViewCls, lvs, LV_CAP);
     if (nlv == 0) {
-        printf("[THEMER] no SBIconListView visible (home screen not active?)\n");
-        r_settle_us(prevSettle);
-        return false;
+        // The app is in front, so SpringBoard may have no mounted icon list
+        // view. The icon model pass below still themes every app icon, so do
+        // not refuse the apply just because no list view was found.
+        printf("[THEMER] no SBIconListView visible; applying through the icon model\n");
     }
 
     // The apply can proceed: commit the new theme now.
@@ -2356,7 +2357,7 @@ bool themer_apply_data_in_session(NSDictionary<NSString *, NSData *> *imageDataB
            gThemerCacheCount,
            (unsigned long long)(elapsedUS / 1000ULL),
            kThemerApplySettleUS);
-    return applied > 0;
+    return applied > 0 || modelGrafted > 0;
 }
 
 bool themer_apply_in_session(const char *themePath)

@@ -117,6 +117,8 @@ final class laramgr: ObservableObject {
     var pendingTeardownWaitSeconds: Double = 3.0
     var respringInProgress: Bool = false
     var backgroundSuspendInFlight = false
+    var backgroundKeepAliveActive = false
+    var carrierSuspended = false
     
     static let shared = laramgr()
     static let fontpath = "/System/Library/Fonts/Core/SFUI.ttf"
@@ -550,12 +552,46 @@ final class laramgr: ObservableObject {
         }
     }
 
+    // Backgrounding keeps the exploit, RemoteCall session and synthetic
+    // worker alive. The silent-audio keepalive keeps the app running so live
+    // tweaks (status bar overlays and their timers) keep updating in the
+    // background. Only the socket carrier is closed while away, so a force
+    // quit from the app switcher cannot leave a fake mbuf in a kernel socket.
+    func enterBackgroundKeepAlive() {
+        guard !backgroundKeepAliveActive, !backgroundSuspendInFlight, !lifecycleTeardownInFlight else { return }
+        backgroundKeepAliveActive = true
+        appInBackground = true
+        sceneIsActive = false
+        if dsready && !carrierSuspended {
+            ds_suspend_carrier()
+            carrierSuspended = true
+        }
+        logmsg("lifecycle background: RemoteCall kept alive; carrier suspended")
+    }
+
+    // Close the kernel socket carrier while the app is inactive so an
+    // app-switcher force quit cannot leave a fake mbuf in a kernel socket.
+    // The RemoteCall session stays open, so foreground resumes instantly.
+    func suspendCarrierOnInactive() {
+        guard dsready, !carrierSuspended, !backgroundSuspendInFlight, !lifecycleTeardownInFlight else { return }
+        ds_suspend_carrier()
+        carrierSuspended = true
+    }
+
     func handleSceneBecameActive() {
-        print("[lifecycle] handleSceneBecameActive dsready=\(dsready) rcready=\(rcready) wasDs=\(wasDsReadyBeforeLifecycle) wasRc=\(wasRcReadyBeforeLifecycle) inFlight=\(lifecycleTeardownInFlight) suspend=\(backgroundSuspendInFlight)")
+        print("[lifecycle] handleSceneBecameActive dsready=\(dsready) rcready=\(rcready) wasDs=\(wasDsReadyBeforeLifecycle) wasRc=\(wasRcReadyBeforeLifecycle) inFlight=\(lifecycleTeardownInFlight) suspend=\(backgroundSuspendInFlight) keepAlive=\(backgroundKeepAliveActive)")
         fflush(stdout)
         sceneIsActive = true
         appInBackground = false
         cy_resume_external_proc()
+        backgroundKeepAliveActive = false
+        if carrierSuspended {
+            carrierSuspended = false
+            if dsready {
+                let carrierRc = ds_resume_carrier()
+                logmsg("lifecycle foreground: carrier resumed (\(carrierRc)); RemoteCall kept alive")
+            }
+        }
         if showrespring {
             showrespring = false
             logmsg("(respring) overlay cleared on foreground")
