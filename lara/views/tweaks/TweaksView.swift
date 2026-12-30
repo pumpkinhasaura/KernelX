@@ -25,15 +25,13 @@ struct TweaksView: View {
         NavigationStack {
             List {
                 Section {
-                    NavigationLink("Icons", destination: KXIconPackScreen())
+                    NavigationLink("Icons", destination: SnowBoardLiteView(mgr: mgr))
+                        .disabled(!mgr.rcready)
                     if !statusBarInTools {
-                        NavigationLink("Status Bar", destination: KXStatusBarScreen())
+                        NavigationLink("Status Bar", destination: StatusBarHubView(mgr: mgr))
                     }
-                    NavigationLink("SpringBoard Appearance", destination: KXSpringBoardAppearanceScreen())
-                    NavigationLink("SpringBoard Tweaks", destination: KXSpringBoardTweaksScreen())
-                    NavigationLink("Screen Resolution", destination: KXResolutionScreen())
+                    NavigationLink("SpringBoard Tweaks", destination: SpringBoardTweaksHubView(mgr: mgr))
                     NavigationLink("PosterBoard", destination: KXPosterBoardScreen())
-                    NavigationLink("Lock Screen Footnote", destination: KXFootnoteScreen())
                 } header: {
                     HeaderLabel(text: "Look & Feel", icon: "paintbrush.pointed")
                 } footer: {
@@ -69,24 +67,6 @@ struct TweaksView: View {
                     NavigationLink("Crash Diagnostics", destination: KXCrashScreen())
                 }
 
-                Section(header: HeaderLabel(text: "SpringBoard", icon: "house")) {
-                    NavigationLink("RemoteCall Customizer", destination: RemoteView(mgr: mgr))
-                        .disabled(!mgr.rcready)
-                    NavigationLink("Glass Control (Glasser)", destination: GlassControlView(mgr: mgr))
-                        .disabled(!mgr.rcready)
-                    NavigationLink("SpringBoard Customizer", destination: SpringBoardView(mgr: mgr))
-                        .disabled(!mgr.vfsready)
-                    NavigationLink("Fluidity", destination: FluidityTweakView(mgr: mgr))
-                        .disabled(!mgr.rcready)
-                    NavigationLink("Cylinder", destination: CylinderTweaksView(mgr: mgr))
-                        .disabled(!mgr.rcready)
-                }
-
-                Section(header: HeaderLabel(text: "Lock Screen", icon: "lock")) {
-                    NavigationLink("Passcode Theme", destination: PasscodeView(mgr: mgr))
-                        .disabled(!mgr.sbxready)
-                }
-
                 Section(header: HeaderLabel(text: "Apps", icon: "app")) {
                     NavigationLink("Card Overwrite", destination: CardView())
                         .disabled(!mgr.vfsready)
@@ -105,8 +85,6 @@ struct TweaksView: View {
                         .disabled(!mgr.vfsready)
                     NavigationLink("Show Hidden Icons", destination: ShowHiddenIconsView(mgr: mgr))
                         .disabled(!mgr.sbxready && !mgr.vfsready)
-                    NavigationLink("MobileGestalt", destination: GestaltView(mgr: mgr))
-                        .disabled(!mgr.sbxready)
                     NavigationLink("Font Overwrite", destination: FontPicker(mgr: mgr))
                         .disabled(!mgr.vfsready)
                     NavigationLink("SystemColor Patcher", destination: SystemColor(mgr: mgr))
@@ -124,11 +102,7 @@ struct TweaksView: View {
                     NavigationLink("Screen Time", destination: ScreenTimeView(mgr: mgr))
                 }
 
-                Section(header: HeaderLabel(text: "Cyanide Ports", icon: "shippingbox")) {
-                    NavigationLink("Home / SpringBoard / Lock Screen", destination: CyanideHomeTweaksView(mgr: mgr))
-                        .disabled(!mgr.dsready)
-                    NavigationLink("Status / Theming / System", destination: CyanideStatusHubView(mgr: mgr))
-                        .disabled(!mgr.dsready)
+                Section(header: HeaderLabel(text: "Cyanide Tools", icon: "shippingbox")) {
                     NavigationLink("Tools & JS Tweaks", destination: CyanideToolsView())
                         .disabled(!mgr.dsready)
                 }

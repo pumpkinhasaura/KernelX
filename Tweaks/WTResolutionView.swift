@@ -69,7 +69,6 @@ struct WTResolutionView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                firstAppLabel
                 requirementsCard
                 warningCard
                 currentCard
@@ -95,24 +94,6 @@ struct WTResolutionView: View {
     }
 
     // MARK: - Cards
-
-    /// The first-app label, shown clearly at the top of
-    /// the resolution screen in the app language (all
-    /// 20 languages, WTLangResolutionLabel.swift).
-    private var firstAppLabel: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "crown.fill")
-                .foregroundStyle(.yellow)
-            Text(lang.tr("THE FIRST APP THAT CAN CUSTOM RESOLUTION"))
-                .font(.headline.weight(.heavy))
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.yellow.opacity(0.15),
-                    in: RoundedRectangle(cornerRadius: 16))
-    }
 
     private var requirementsCard: some View {
         WTSectionCard(header: lang.tr("Requirements"), headerIcon: "checklist") {

@@ -61,7 +61,6 @@ struct WTStatusBarView: View {
                 partialRestoreCard
             }
             if inRange {
-                carrierCard
                 networkCard
                 signalCard
                 hideIconsCard

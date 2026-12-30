@@ -83,6 +83,11 @@ public struct KXSpringBoardTweaksScreen: View {
     public var body: some View { KXTweaksScreen { WTSpringBoardView() } }
 }
 
+public struct KXPasscodeThemesScreen: View {
+    public init() {}
+    public var body: some View { KXTweaksScreen { FacetPasscodeThemesView() } }
+}
+
 public struct KXResolutionScreen: View {
     public init() {}
     public var body: some View { KXTweaksScreen { WTResolutionView() } }
