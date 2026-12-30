@@ -14,6 +14,8 @@ struct CyanideStatusHubView: View {
         NavigationStack {
             List {
                 Section(header: HeaderLabel(text: "Status Bar", icon: "battery.75")) {
+                    NavigationLink("Carrier Alias", destination: CarrierAliasView(mgr: mgr))
+                        .disabled(!mgr.rcready)
                     NavigationLink("StatBar", destination: StatBarView(mgr: mgr))
                         .disabled(!mgr.rcready)
                     NavigationLink("NSBar", destination: NSBarView(mgr: mgr))

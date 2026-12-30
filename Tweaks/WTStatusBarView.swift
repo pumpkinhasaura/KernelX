@@ -260,17 +260,27 @@ struct WTStatusBarView: View {
     private var partialRestoreCard: some View {
         WTSectionCard(header: wtLang.tr("Partial Restore"), headerIcon: "arrow.triangle.2.circlepath") {
             VStack(alignment: .leading, spacing: 12) {
-                Text(wtLang.tr("Partial Restore is ON in Settings. Apply sends the Status Bar archive through a partial restore instead of a kernel file write — no kernel exploit and no respring. It needs a pairing file and a VPN tunnel, and you must restart your iPhone manually to apply."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if transport.isReady {
-                    Text(wtLang.tr("Pairing file and VPN tunnel are ready."))
+                if WSKernelRestore.enabled {
+                    Text(wtLang.tr("Partial Restore is ON and set to use the kernel exploit. Apply writes the Status Bar archive directly through the kernel file layer — no pairing file, VPN or respring needed. Restart your iPhone manually if the change does not show."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(wtLang.tr(KXKernelFile.isReady ? "Kernel file access is ready." : "Kernel file access is not ready. Run the exploit and Initialize System."))
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.green)
+                        .foregroundStyle(KXKernelFile.isReady ? .green : .orange)
                 } else {
-                    TransportGateCard(status: transport) {
-                        transport = TransportGate.check()
+                    Text(wtLang.tr("Partial Restore is ON in Settings. Apply sends the Status Bar archive through the old pairing file + VPN restore — no kernel exploit and no respring. You must restart your iPhone manually to apply."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if transport.isReady {
+                        Text(wtLang.tr("Pairing file and VPN tunnel are ready."))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.green)
+                    } else {
+                        TransportGateCard(status: transport) {
+                            transport = TransportGate.check()
+                        }
                     }
                 }
             }
@@ -724,10 +734,15 @@ struct WTStatusBarView: View {
     /// Battery Show/Hide (shared plist) cannot go through a
     /// no-merge partial restore, so it is skipped on this route.
     private func runApplyPartialRestore() {
-        let gate = TransportGate.check()
-        transport = gate
-        guard gate.isReady else {
-            message = wtLang.tr("Partial restore needs a pairing file and a VPN tunnel. Open Tools → Pairing File, save a pairing file, and connect your VPN app.")
+        if !WSKernelRestore.enabled {
+            let gate = TransportGate.check()
+            transport = gate
+            guard gate.isReady else {
+                message = wtLang.tr("Partial restore needs a pairing file and a VPN tunnel. Open Tools → Pairing File, save a pairing file, and connect your VPN app.")
+                return
+            }
+        } else if !KXKernelFile.isReady {
+            message = wtLang.tr("Kernel file access is not ready. On the KernelX tab, tap Run Exploit, then Initialize System first.")
             return
         }
         var opts = options
@@ -757,14 +772,18 @@ struct WTStatusBarView: View {
                 busy = false
                 switch result {
                 case .success:
-                    var text = wtLang.tr("Partial restore finished. Restart your iPhone manually to apply the Status Bar change — do not respring.")
+                    var text = WSKernelRestore.enabled
+                        ? wtLang.tr("Status Bar archive written through the kernel exploit. Respring or restart if the change does not show.")
+                        : wtLang.tr("Partial restore finished. Restart your iPhone manually to apply the Status Bar change — do not respring.")
                     if skippedBattery {
                         text += " " + wtLang.tr("Battery Show/Hide was skipped: it cannot go through partial restore.")
                     }
                     message = text
                     Console.logLineSync("[statusbar-partial] restore finished ok")
-                    rebootAlertMessage = text
-                    showRebootAlert = true
+                    if !WSKernelRestore.enabled {
+                        rebootAlertMessage = text
+                        showRebootAlert = true
+                    }
                 case .failure(let error):
                     let text: String
                     switch error {

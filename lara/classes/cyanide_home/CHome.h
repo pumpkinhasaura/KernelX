@@ -167,6 +167,22 @@ bool ch_gravity_explosion(double force);
 bool ch_gravity_update_angle(double angle, double magnitude);
 void ch_gravity_forget(void);
 
+// Cylinder (upstream ios-cylinder v1.1.0 recorded animations)
+NSArray<NSString *> *cyl_all_effects(void);
+NSString *cyl_effect_title(NSString *effect);
+NSString *cyl_effect_author(NSString *effect);
+NSString *cylinder_effect_summary(NSString *setting);
+bool cylinder_apply_in_session(NSString *setting);
+bool cylinder_stop_in_session(void);
+void cylinder_forget_remote_state(void);
+
+// Glass Control (Glasser port)
+extern NSString * const kCHGlassConfigKey;
+void ch_glass_probe_dock(void);
+bool ch_glass_apply(NSDictionary<NSString *, id> *config, NSString **why);
+bool ch_glass_apply_saved(char *whyOut, size_t whyLen);
+void ch_glass_exit_springboard(void);
+
 // Home Bar helper (Swift view uses mgr.vfs for file backup/zero/restore)
 
 #endif /* __OBJC__ */

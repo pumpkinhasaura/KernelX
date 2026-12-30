@@ -27,6 +27,7 @@
 #import "themer.h"
 #import "font_patcher.h"
 #import "tendies.h"
+#import "carrier_alias.h"
 
 #define CY_EXPORT __attribute__((visibility("default")))
 
@@ -604,3 +605,44 @@ CY_EXPORT bool cy_sbl_import_archive(const char *path, const char *name, char *e
 }
 
 CY_EXPORT void cy_sbl_forget(void) { themer_forget_remote_state(); }
+
+// ---- Carrier Alias (Cyanide beta-7) ------------------------------------
+
+CY_EXPORT bool cy_carrieralias_apply(void *proc, const char *json)
+{
+    NSArray *rules = @[];
+    if (json && json[0]) {
+        NSData *data = [NSData dataWithBytes:json length:strlen(json)];
+        id parsed = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if ([parsed isKindOfClass:NSArray.class]) rules = parsed;
+    }
+    bool owned = false;
+    if (!cy_begin_sb(proc, &owned)) return false;
+    bool ok = carrieralias_apply_in_session(rules);
+    cy_end_sb(owned);
+    return ok;
+}
+
+CY_EXPORT bool cy_carrieralias_stop(void *proc)
+{
+    bool owned = false;
+    if (!cy_begin_sb(proc, &owned)) return false;
+    bool ok = carrieralias_stop_in_session();
+    cy_end_sb(owned);
+    return ok;
+}
+
+CY_EXPORT bool cy_carrieralias_has_state(void)
+{
+    return carrieralias_has_state();
+}
+
+CY_EXPORT void cy_carrieralias_seen(char *out, size_t outLen)
+{
+    if (!out || !outLen) return;
+    out[0] = '\0';
+    NSArray<NSString *> *seen = carrieralias_seen_carriers();
+    NSData *data = [NSJSONSerialization dataWithJSONObject:seen ?: @[] options:0 error:nil];
+    NSString *json = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : @"[]";
+    cy_copy_string(out, outLen, json);
+}

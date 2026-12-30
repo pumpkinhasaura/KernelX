@@ -128,12 +128,12 @@ Deep dives:
   kernel read/write and has Apply and Revert), **TweakCore** (rootless `.deb` package manager with
   tweak injection; runs its own Terminus exploit and watcher session, ported from Hvrizxn),
   **App Data & Cleanup**, **Backup & Transfer** (MobileGestalt
-  Snapshots, MobileGestalt Extra Keys, Battery & Thermal, Crash Diagnostics), then SpringBoard (RemoteCall Customizer, Liquid Glass,
-  SpringBoard Customizer, Fluidity, Cylinder — not working yet), Passcode Theme, Apps (Card
+  Snapshots, MobileGestalt Extra Keys, Battery & Thermal, Crash Diagnostics), then SpringBoard (RemoteCall Customizer,
+  Glass Control from Glasser, SpringBoard Customizer, Fluidity, Cylinder v1.1.0 recorded animations), Passcode Theme, Apps (Card
   Overwrite, App Decrypt, 3 App Bypass, Unblacklist, JIT Enabler), User Interface (dirtyZero,
   Show Hidden Icons, MobileGestalt, Font Overwrite, SystemColor Patcher), System (VarClean,
   Custom Overwrite, OTA Updates, Screen Time), Cyanide Ports (including Hide Dock Background,
-  Hide Page Dots and Preference Switches from Cyanide beta-5), DarkBoard (experimental,
+  Hide Page Dots and Preference Switches from Cyanide beta-5, plus Carrier Alias from Cyanide beta-7), DarkBoard (experimental,
   disabled) and Extra Tools.
 * **Tools tab (sliders icon)** — tools that need no kernel exploit: **Partial Restore**
   (Daemons; and Status Bar, OTA Updates, Disable Thermal, Enable Thermal and Disable
@@ -224,9 +224,14 @@ the `build` workflow) builds the app and publishes a stable GitHub release tagge
 * **Chromitsune** — Feature Flag presets and batch preset writer from the `ios-flagflipper` fork.
 * **nyushagn12 / Hvrizxn** — TweakCore rootless `.deb` package manager, watcher daemon, path shims and TweakCore Terminus stack (GPL-3.0).
 * **Cyanide / cyanide-ios** (kolbicz, d1y) — ported tweak logic and UI (updated to Cyanide
-  Terminus beta-5: Hide Dock Background, Hide Page Dots, Preference Switches, new Terminus core).
+  Terminus beta-7: Hide Dock Background, Hide Page Dots, Preference Switches, Carrier Alias, new Terminus core).
+  Revealer-team/Terminus is already included as the Terminus runtime under `lara/kexploit/terminus_runtime/`.
 * **huamidev / Facet** and **leminlimez / Nugget** — setting names for Parallax and AirDrop for
-  Everyone (no code copied; Facet is GPL-3.0).
+  Everyone, Status Bar archive encoding and other Facet approaches (GPL-3.0 / MIT).
+* **Mr-P0tat00 / Glasser** — Glass Control per-element Liquid Glass recipes and global
+  switches (AGPL-3.0).
+* **vishalvinjapuri / ios-cylinder** — v1.1.0 recorded Core Animation Cylinder engine (MIT).
+* **asac123 / lara-fonts-ios27** — default Chinese iOS 27 font repository.
 * **Cylinder-Reborn / Cylinder** — Ryan Nair (ryannair05), Reed Weichler (rweichler) and
   bundled script contributors; embedded Lua 5.5.1 (Lua.org, PUC-Rio).
 * **opa334** — ChOma, XPF, Dopamine; **Alfie CG** — libgrabkernel2; **Siguza** — libkrw;
@@ -260,9 +265,17 @@ RootHideManagerApp (MIT). See [CREDITS.md](CREDITS.md) for the full list.
 * **Background/foreground.** Backgrounding keeps the kernel exploit, carrier and RemoteCall
   worker; the same session resumes on foreground. If a session wedges, reboot before
   starting a new one.
-* **Cylinder live animation.** The Cylinder-Reborn port ships the embedded Lua 5.5.1 runtime,
-  all 62 bundled effects, catalog/prefs/formulas/script viewer and in-app Lua preview. Live
-  SpringBoard per-frame Lua animation is not applied via RemoteCall-only primitives.
+* **Cylinder live animation.** The Cylinder screen now uses upstream ios-cylinder v1.1.0:
+  effects are recorded from the bundled Lua scripts into Core Animation keyframes and installed
+  into SpringBoard through RemoteCall (Apply / Stop in Tweaks → SpringBoard). No code is
+  injected into SpringBoard. If an effect does not fit the current layout, pick another one.
+* **Kernel-only file access.** Settings → File Access → Use kernel exploit for file access is
+  ON by default: tweak file access uses the kernel exploit and its sandbox escape, and skips
+  worse_query / hotd0g grant calls. Turn it off to allow the old routes as a fallback.
+* **Partial restore.** Settings → Partial Restore → Write partial restore with kernel exploit
+  is ON by default: Status Bar, Thermal, OTA, Dynamic Island and Daemon payloads are written
+  directly through the kernel VFS layer, with no pairing file or VPN needed. Turn it off to
+  use the old pairing file + VPN restore.
 * **Slide pin / ANE carrier failures.** Native per-subtype F2 carrier templates exist for
   subtypes 5–7 and 9–11 with per-family fallback and clone diagnostics. Subtypes 1 and 3 use
   fallback attempts; hardware retest is required.

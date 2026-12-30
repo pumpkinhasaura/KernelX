@@ -420,6 +420,10 @@ enum WSRestoreRunner {
         progress: @escaping (UInt64, UInt64, UInt32, String) -> Void,
         log: @escaping (String) -> Void
     ) -> Result<String, RunError> {
+        if WSKernelRestore.enabled {
+            log("Partial restore: using the kernel exploit file writer (no pairing file or VPN needed)")
+            return WSKernelRestore.apply(feature: feature, log: log)
+        }
         // Transport first — same gate as every other
         // Airlift feature (TransportGate.check()).
         // PairingStore / VPNTunnelStatus are plain enums,

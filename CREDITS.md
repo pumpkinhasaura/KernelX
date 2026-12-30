@@ -16,8 +16,11 @@ Affero General Public License v3.0 (see `LICENSE`).
 |---|---|---|
 | lara / lara-f2 | rooootdev, Ping-2o | AGPL-3.0 |
 | Tweaks feature pages (`Tweaks/`, ported from WorkTweaks) | adnan120hz and contributors (https://github.com/adnan120hz/WorkTweaks) | AGPL-3.0 |
-| Cyanide tweak ports (updated to Terminus beta-5) | kolbicz/Cyanide, d1y/cyanide-ios | AGPL-3.0 |
-| Parallax / AirDrop for Everyone setting names | huamidev/Facet (GPL-3.0), leminlimez/Nugget | GPL-3.0 / MIT |
+| Cyanide tweak ports (updated to Cyanide-terminus beta-7) | kolbicz/Cyanide, kolbicz/Cyanide-terminus, d1y/cyanide-ios | AGPL-3.0 |
+| Glass Control (Glasser port) | Mr-P0tat00/Glasser | AGPL-3.0 |
+| Cylinder recorded-animation engine (v1.1.0) | vishalvinjapuri/ios-cylinder | MIT |
+| Default Chinese iOS 27 fonts repository | asac123/lara-fonts-ios27 | repository fonts |
+| Facet reference features and setting names (Status Bar archive, Parallax, AirDrop) | huamidev/Facet (GPL-3.0), leminlimez/Nugget | GPL-3.0 / MIT |
 | Feature Flags browser and editor | RomashkaTea/ios-flagflipper (https://github.com/RomashkaTea/ios-flagflipper) | AGPL-3.0 |
 | Feature Flag presets and batch preset writer | Chromitsune/ios-flagflipper fork (https://github.com/Chromitsune/ios-flagflipper) | AGPL-3.0 |
 | TweakCore package manager, watcher, `.deb` installer, path shims and TweakCore Terminus stack | nyushagn12/Hvrizxn (https://github.com/nyushagn12/Hvrizxn) | GPL-3.0 |

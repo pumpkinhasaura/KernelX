@@ -37,6 +37,8 @@ struct SettingsView: View {
     @AppStorage("stashKRW") private var stashKRW: Bool = false
     @AppStorage("legacyExploitEngine") private var legacyExploitEngine: Bool = false
     @AppStorage("kx.usePartialRestore") private var usePartialRestore: Bool = false
+    @AppStorage("kx.partialRestoreUseKernel") private var partialRestoreUseKernel: Bool = true
+    @AppStorage("kx.kernelFileAccessOnly") private var kernelFileAccessOnly: Bool = true
     @AppStorage("kx.restartShortcutName") private var restartShortcutName: String = "Restart"
     @AppStorage("keepSpringBoardRemoteCallAliveIOS16") private var keepSpringBoardRemoteCallAliveIOS16: Bool = false
     
@@ -144,8 +146,13 @@ struct SettingsView: View {
                     }
                 }
 
-                Section(header: HeaderLabel(text: "Partial Restore", icon: "arrow.triangle.2.circlepath"), footer: Text("Off: Status Bar and OTA Updates use their direct kernel methods and stay in the Tweaks tab (needs the kernel exploit). On: Status Bar, OTA Updates, Disable Thermal, Enable Thermal and Disable Dynamic Island use the partial restore engine and are in the Tools tab. Partial restore needs a pairing file and a VPN tunnel, and does not need the kernel exploit. Restart your iPhone manually after applying.")) {
+                Section(header: HeaderLabel(text: "File Access", icon: "folder.badge.gearshape"), footer: Text("On (default): every tweak uses the kernel exploit and its sandbox escape for file access. worse_query and hotd0g escapes are skipped. Run the exploit and Initialize System first. Off: the old worse_query / hotd0g routes are allowed as a fallback.")) {
+                    Toggle("Use kernel exploit for file access", isOn: $kernelFileAccessOnly)
+                }
+
+                Section(header: HeaderLabel(text: "Partial Restore", icon: "arrow.triangle.2.circlepath"), footer: Text("Off: Status Bar and OTA Updates use their direct kernel methods and stay in the Tweaks tab. On: Status Bar, OTA Updates, Disable Thermal, Enable Thermal and Disable Dynamic Island use the partial restore menu and are in the Tools tab. With 'Write with kernel exploit' on (default), partial restore writes the same files through the kernel VFS layer and needs no pairing file or VPN. Off uses the old pairing file + VPN restore. Restart your iPhone manually after applying.")) {
                     Toggle("Use Partial Restore", isOn: $usePartialRestore)
+                    Toggle("Write partial restore with kernel exploit", isOn: $partialRestoreUseKernel)
                 }
 
                 Section(header: HeaderLabel(text: "Language", icon: "globe"), footer: Text("Changes take effect after restarting KernelX.")) {

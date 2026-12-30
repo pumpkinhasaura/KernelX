@@ -86,6 +86,7 @@ enum WTHotd0g {
             print("[hotd0g] host sandbox escape active, skipping VoiceShortcuts.xpc")
             return true
         }
+        if kxKernelOnlyAccessEnabled() { return false }
         return dict(hd_connect())["ok"] as? Bool ?? false
     }
 
@@ -94,6 +95,10 @@ enum WTHotd0g {
     /// stage "lstat" as UNTESTED, not denied).
     static func grant(path: String) -> GrantResult {
         if let direct = directGrant(path) { return direct }
+        if kxKernelOnlyAccessEnabled() {
+            return GrantResult(ok: false, resolvedPath: path, tokenClass: "none", writable: false,
+                               stage: "kernel-only", detail: "Kernel file access is not ready. Run the exploit and Initialize System.")
+        }
         let r = dict(hd_grant(path))
         let after = dict(r["after"])
         return GrantResult(
@@ -109,6 +114,10 @@ enum WTHotd0g {
     /// /private/var/mobile/Media or /private/var/mobile/Containers.
     static func grantViaPhotos(path: String) -> GrantResult {
         if let direct = directGrant(path) { return direct }
+        if kxKernelOnlyAccessEnabled() {
+            return GrantResult(ok: false, resolvedPath: path, tokenClass: "none", writable: false,
+                               stage: "kernel-only", detail: "Kernel file access is not ready. Run the exploit and Initialize System.")
+        }
         let r = dict(hd_photos_grant(path))
         let resolved = r["url"] as? String ?? ""
         let writable = resolved.isEmpty
@@ -128,6 +137,10 @@ enum WTHotd0g {
     /// First call may run the inode sweep (up to ~10s in shim).
     static func grantViaFid(path: String) -> GrantResult {
         if let direct = directGrant(path) { return direct }
+        if kxKernelOnlyAccessEnabled() {
+            return GrantResult(ok: false, resolvedPath: path, tokenClass: "none", writable: false,
+                               stage: "kernel-only", detail: "Kernel file access is not ready. Run the exploit and Initialize System.")
+        }
         let r = dict(hd_fid_grant(path))
         return GrantResult(
             ok: r["ok"] as? Bool ?? false,
@@ -146,6 +159,10 @@ enum WTHotd0g {
                     "writable": access(path, W_OK) == 0,
                     "isDirectory": isDir.boolValue]
         }
+        if kxKernelOnlyAccessEnabled() {
+            return ["ok": false, "exists": FileManager.default.fileExists(atPath: path),
+                    "readable": false, "writable": false, "isDirectory": isDir.boolValue]
+        }
         return dict(hd_status(path))
     }
 
@@ -162,6 +179,10 @@ enum WTHotd0g {
     }
 
     static func list(path: String) -> [[AnyHashable: Any]] {
+        if kxKernelOnlyAccessEnabled() {
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []
+            return names.map { ["name": $0] }
+        }
         return dict(hd_list(path))["entries"] as? [[AnyHashable: Any]] ?? []
     }
 
@@ -170,6 +191,7 @@ enum WTHotd0g {
             defer { try? fh.close() }
             return try? fh.read(upToCount: Int(maxBytes))
         }
+        if kxKernelOnlyAccessEnabled() { return nil }
         let r = dict(hd_read(path, 0, maxBytes))
         guard r["ok"] as? Bool ?? false else { return nil }
         return r["data"] as? Data
@@ -196,7 +218,13 @@ enum WTHotd0g {
     /// contents are mostly missing (device 2026-12-13:
     /// 2,459 paths / 214 Application containers).
     static func sweepPaths(under root: String) -> [String] {
-        (hd_container_paths(root) as? [String]) ?? []
+        if kxKernelOnlyAccessEnabled() {
+            guard kxHostIsEscaped(), let en = FileManager.default.enumerator(atPath: root) else { return [] }
+            var out: [String] = []
+            for case let path as String in en { out.append(root + "/" + path) }
+            return out
+        }
+        return (hd_container_paths(root) as? [String]) ?? []
     }
 
     /// Deep sweep: every inode up to a fresh-file baseline
@@ -222,6 +250,13 @@ enum WTHotd0g {
         progress: ((Double, UInt64, UInt64, UInt64, Double) -> Void)? = nil,
         shouldStop: (([String]) -> Bool)? = nil
     ) -> [String] {
+        if kxKernelOnlyAccessEnabled() {
+            guard kxHostIsEscaped(), let en = FileManager.default.enumerator(atPath: root) else { return [] }
+            var out: [String] = []
+            for case let path as String in en { out.append(root + "/" + path) }
+            progress?(1.0, UInt64(out.count), UInt64(out.count), UInt64(out.count), 0)
+            return out
+        }
         let paths = hd_deep_container_paths(root, maxSeconds, {
             fraction, tried, cap, matched, elapsed in
             progress?(fraction, tried, cap, matched, elapsed)

@@ -24,6 +24,7 @@
 
 #import "CHome.h"
 #import "CHInternal.h"
+#import "CHViewWalk.h"
 #import <dlfcn.h>
 #import <mach-o/dyld.h>
 #import <mach-o/loader.h>
@@ -237,6 +238,7 @@ static uint64_t ch_sbmat_write_folder(NSDictionary<NSString *, NSData *> *files)
     }
     __block BOOL ok = YES;
     [files enumerateKeysAndObjectsUsingBlock:^(NSString *file, NSData *data, BOOL *stop) {
+        ch_logf("[SBMAT] writing %s (%lu bytes)...\n", file.UTF8String, (unsigned long)data.length);
         uint64_t buf = r_dlsym_call(R_TIMEOUT, "malloc", data.length, 0, 0, 0, 0, 0, 0, 0);
         uint64_t name = r_cfstr(file.UTF8String);
         uint64_t path = name ? r_msg2(dir, "stringByAppendingPathComponent:", name, 0, 0, 0) : 0;
@@ -565,6 +567,7 @@ bool ch_sbmat_apply(NSDictionary<NSString *, NSDictionary *> *config, NSString *
         uint64_t probe = r_is_objc_ptr(layerCls) ? r_msg2_main(r_msg2_main(layerCls, "alloc", 0, 0, 0, 0), "init", 0, 0, 0, 0) : 0;
         if (!r_is_objc_ptr(probe)) { *why = @"CoreMaterial couldn't load the recipes."; return false; }
         for (NSString *file in files) {
+            ch_logf("[GLASS] loading %s...\n", file.stringByDeletingPathExtension.UTF8String);
             uint64_t key = r_cfstr(file.stringByDeletingPathExtension.UTF8String);
             r_msg2_main(probe, "setRecipeName:", key, 0, 0, 0);
             bool loaded = r_msg2_main(cache, "objectForKey:", key, 0, 0, 0) != 0;
@@ -596,6 +599,605 @@ bool ch_sbmat_apply_saved(char *whyOut, size_t whyLen)
     NSDictionary *config = [NSUserDefaults.standardUserDefaults dictionaryForKey:kCHSBMatConfigKey];
     NSString *why = nil;
     bool ok = ch_sbmat_apply(config ?: @{}, &why);
+    if (whyOut && whyLen) snprintf(whyOut, whyLen, "%s", why ? why.UTF8String : "");
+    return ok;
+}
+
+#pragma mark - Glass Control diagnostics
+
+static void ch_glass_class_name(uint64_t obj, char *out, size_t len)
+{
+    if (out && len) out[0] = '\0';
+    if (!r_is_objc_ptr(obj) || !out || !len) return;
+    uint64_t p = r_dlsym_call(R_TIMEOUT, "object_getClassName", obj, 0, 0, 0, 0, 0, 0, 0);
+    if (!p) return;
+    uint64_t copy = r_dlsym_call(R_TIMEOUT, "strdup", p, 0, 0, 0, 0, 0, 0, 0);
+    if (!copy) return;
+    char tmp[128] = {0};
+    if (ch_remote_read(copy, tmp, sizeof(tmp) - 1)) snprintf(out, len, "%s", tmp);
+    r_free(copy);
+}
+
+static bool ch_glass_view_info(uint64_t v, char *cls, size_t clsLen, char *lcls, size_t lclsLen,
+                               char *recipe, size_t recipeLen, bool *hidden, double *alpha)
+{
+    ch_glass_class_name(v, cls, clsLen);
+    if (lcls && lclsLen) lcls[0] = '\0';
+    if (recipe && recipeLen) recipe[0] = '\0';
+    if (hidden) *hidden = r_responds_main(v, "isHidden") && r_msg2_main(v, "isHidden", 0, 0, 0, 0) != 0;
+    if (alpha) {
+        *alpha = 0;
+        if (r_responds_main(v, "alpha")) {
+            uint64_t bits = r_msg2_main(v, "alpha", 0, 0, 0, 0);
+            double a = 0;
+            memcpy(&a, &bits, sizeof(a));
+            *alpha = a;
+        }
+    }
+    uint64_t layer = r_responds_main(v, "layer") ? r_msg2_main(v, "layer", 0, 0, 0, 0) : 0;
+    if (r_is_objc_ptr(layer)) {
+        ch_glass_class_name(layer, lcls, lclsLen);
+        if (recipe && recipeLen && r_responds_main(layer, "recipeName")) {
+            uint64_t rn = r_msg2_main(layer, "recipeName", 0, 0, 0, 0);
+            if (r_is_objc_ptr(rn)) r_read_nsstring(rn, recipe, (int)recipeLen);
+        }
+    }
+    return r_is_objc_ptr(v);
+}
+
+static int g_glass_walk_max_depth = 5;
+
+static void ch_glass_walk_view(uint64_t v, int depth, bool onlyMatches, int *budget)
+{
+    if (!r_is_objc_ptr(v) || depth > g_glass_walk_max_depth || *budget <= 0) return;
+    (*budget)--;
+    char cls[128], lcls[128], recipe[128];
+    bool hidden = false; double alpha = 0;
+    ch_glass_view_info(v, cls, sizeof(cls), lcls, sizeof(lcls), recipe, sizeof(recipe), &hidden, &alpha);
+    bool match = recipe[0] || (lcls[0] && strcmp(lcls, "CALayer") != 0)
+                 || strstr(cls, "Search") || strstr(cls, "Spotlight") || strstr(cls, "Glass")
+                 || strstr(cls, "Shadow") || strstr(cls, "Dock") || strstr(cls, "Blur") || strstr(cls, "Backdrop")
+                 || strstr(cls, "Solarium") || strstr(cls, "Material");
+    if (!onlyMatches || match) {
+        ch_logf("[GLASSPROBE] %*s%s hidden=%d alpha=%.2f layer=%s recipe=%s\n",
+                depth * 2, "", cls, hidden ? 1 : 0, alpha, lcls[0] ? lcls : "-", recipe[0] ? recipe : "-");
+    }
+    if (depth >= g_glass_walk_max_depth || !r_responds_main(v, "subviews")) return;
+    uint64_t subs = r_msg2_main_retained(v, "subviews");
+    if (!r_is_objc_ptr(subs)) return;
+    uint64_t arr[96];
+    int n = r_array_items_of_class(subs, r_class("UIView"), arr, 96);
+    r_release(subs);
+    for (int i = 0; i < n && *budget > 0; i++) ch_glass_walk_view(arr[i], depth + 1, onlyMatches, budget);
+}
+
+static void ch_glass_walk_layer(uint64_t layer, int depth, int *budget)
+{
+    if (!r_is_objc_ptr(layer) || depth > 8 || *budget <= 0) return;
+    (*budget)--;
+    char cls[128] = {0};
+    ch_glass_class_name(layer, cls, sizeof(cls));
+    char recipe[128] = {0};
+    if (r_responds_main(layer, "recipeName")) {
+        uint64_t rn = r_msg2_main(layer, "recipeName", 0, 0, 0, 0);
+        if (r_is_objc_ptr(rn)) r_read_nsstring(rn, recipe, sizeof(recipe));
+    }
+    bool hasFilters = false, hasBgFilters = false, hasShadowPath = false;
+    double shadowOpacity = 0;
+    if (r_responds_main(layer, "filters")) hasFilters = r_msg2_main(layer, "filters", 0, 0, 0, 0) != 0;
+    if (r_responds_main(layer, "backgroundFilters")) hasBgFilters = r_msg2_main(layer, "backgroundFilters", 0, 0, 0, 0) != 0;
+    if (r_responds_main(layer, "shadowPath")) hasShadowPath = r_msg2_main(layer, "shadowPath", 0, 0, 0, 0) != 0;
+    if (r_responds_main(layer, "shadowOpacity")) {
+        uint64_t bits = r_msg2_main(layer, "shadowOpacity", 0, 0, 0, 0);
+        float f = 0; uint32_t b32 = (uint32_t)bits; memcpy(&f, &b32, sizeof(f)); shadowOpacity = f;
+    }
+    char name[96] = {0};
+    if (r_responds_main(layer, "name")) {
+        uint64_t nn = r_msg2_main(layer, "name", 0, 0, 0, 0);
+        if (r_is_objc_ptr(nn)) r_read_nsstring(nn, name, sizeof(name));
+    }
+    ch_logf("[GLASSPROBE] L%*s%s name=%s recipe=%s filters=%d bgFilters=%d shadowPath=%d shadowOpacity=%.2f\n",
+            depth * 2, "", cls[0] ? cls : "?", name[0] ? name : "-", recipe[0] ? recipe : "-",
+            hasFilters ? 1 : 0, hasBgFilters ? 1 : 0, hasShadowPath ? 1 : 0, shadowOpacity);
+    if (depth >= 8 || !r_responds_main(layer, "sublayers")) return;
+    uint64_t subs = r_msg2_main_retained(layer, "sublayers");
+    if (!r_is_objc_ptr(subs)) return;
+    uint64_t arr[64];
+    int n = r_array_items_of_class(subs, 0, arr, 64);
+    r_release(subs);
+    for (int i = 0; i < n && *budget > 0; i++) ch_glass_walk_layer(arr[i], depth + 1, budget);
+}
+
+static void ch_glass_dump_ivars(uint64_t obj, const char *label)
+{
+    if (!r_is_objc_ptr(obj)) return;
+    uint64_t cls = r_dlsym_call(R_TIMEOUT, "object_getClass", obj, 0, 0, 0, 0, 0, 0, 0);
+    if (!r_is_objc_ptr(cls)) return;
+    uint64_t listPtr = r_dlsym_call(R_TIMEOUT, "malloc", 8, 0, 0, 0, 0, 0, 0, 0);
+    if (!listPtr) return;
+    uint64_t zero = 0;
+    ch_remote_write(listPtr, &zero, 8);
+    uint64_t arr = r_dlsym_call(R_TIMEOUT, "class_copyIvarList", cls, listPtr, 0, 0, 0, 0, 0, 0);
+    uint32_t count = 0;
+    ch_remote_read(listPtr, &count, 4);
+    r_free(listPtr);
+    if (!arr || count > 64) { ch_logf("[GLASSPROBE] ivars %s: arr=%llx count=%u\n", label, arr, count); return; }
+    ch_logf("[GLASSPROBE] ivars %s (%u):\n", label, count);
+    for (uint32_t i = 0; i < count; i++) {
+        uint64_t ivar = 0;
+        if (!ch_remote_read(arr + i * 8, &ivar, 8) || !ivar) continue;
+        uint64_t namePtr = r_dlsym_call(R_TIMEOUT, "ivar_getName", ivar, 0, 0, 0, 0, 0, 0, 0);
+        if (!namePtr) continue;
+        char name[128] = {0};
+        ch_remote_read(namePtr, name, sizeof(name) - 1);
+        uint64_t val = r_dlsym_call(R_TIMEOUT, "object_getIvar", obj, ivar, 0, 0, 0, 0, 0, 0);
+        char vc[128] = {0};
+        if (r_is_objc_ptr(val)) ch_glass_class_name(val, vc, sizeof(vc));
+        else {
+            uint64_t off = r_dlsym_call(R_TIMEOUT, "ivar_getOffset", ivar, 0, 0, 0, 0, 0, 0, 0);
+            uint64_t raw = 0;
+            if (off && ch_remote_read(obj + off, &raw, 8) && r_is_objc_ptr(raw)) ch_glass_class_name(raw, vc, sizeof(vc));
+        }
+        ch_logf("[GLASSPROBE]   %s = %s\n", name, vc[0] ? vc : "-");
+    }
+    r_free(arr);
+}
+
+static void ch_glass_log_direct_subviews(uint64_t v, const char *label)
+{
+    if (!r_is_objc_ptr(v) || !r_responds_main(v, "subviews")) return;
+    uint64_t subs = r_msg2_main_retained(v, "subviews");
+    if (!r_is_objc_ptr(subs)) return;
+    uint64_t arr[48];
+    int n = r_array_items_of_class(subs, r_class("UIView"), arr, 48);
+    r_release(subs);
+    char vc[128] = {0};
+    ch_glass_class_name(v, vc, sizeof(vc));
+    ch_logf("[GLASSPROBE] %s (%s) subviews=%d:\n", label, vc, n);
+    for (int i = 0; i < n && i < 30; i++) {
+        char cls[128], lcls[128], recipe[128];
+        bool hidden = false; double alpha = 0;
+        ch_glass_view_info(arr[i], cls, sizeof(cls), lcls, sizeof(lcls), recipe, sizeof(recipe), &hidden, &alpha);
+        ch_logf("[GLASSPROBE]   [%d] %s hidden=%d alpha=%.2f layer=%s recipe=%s\n", i, cls, hidden ? 1 : 0, alpha,
+                lcls[0] ? lcls : "-", recipe[0] ? recipe : "-");
+    }
+}
+
+void ch_glass_probe_dock(void)
+{
+    uint64_t rootView = ch_sbmat_root_folder_view();
+    uint64_t dock = r_is_objc_ptr(rootView) && r_responds_main(rootView, "dockView")
+        ? r_msg2_main(rootView, "dockView", 0, 0, 0, 0) : 0;
+    ch_logf("[GLASSPROBE] rootView=%d dock=%d\n", r_is_objc_ptr(rootView), r_is_objc_ptr(dock));
+    if (!r_is_objc_ptr(dock)) { ch_logf("[GLASSPROBE] done\n"); return; }
+
+    ch_logf("[GLASSPROBE] ---- dock ancestors ----\n");
+    uint64_t cur = dock;
+    for (int level = 0; level < 6 && r_is_objc_ptr(cur); level++) {
+        char c[128] = {0};
+        ch_glass_class_name(cur, c, sizeof(c));
+        ch_logf("[GLASSPROBE] ancestor[%d] %s\n", level, c);
+        ch_glass_log_direct_subviews(cur, "  children");
+        if (strcmp(c, "SBRootFolderView") == 0) break;
+        cur = r_responds_main(cur, "superview") ? r_msg2_main(cur, "superview", 0, 0, 0, 0) : 0;
+    }
+
+    ch_logf("[GLASSPROBE] ---- dock ivars ----\n");
+    ch_glass_dump_ivars(dock, "SBDockView");
+    uint64_t bg = r_responds_main(dock, "backgroundView") ? r_msg2_main(dock, "backgroundView", 0, 0, 0, 0) : 0;
+    ch_glass_dump_ivars(bg, "dock.backgroundView");
+    if (r_is_objc_ptr(bg)) {
+        char bgc[128] = {0};
+        ch_glass_class_name(bg, bgc, sizeof(bgc));
+        ch_logf("[GLASSPROBE] backgroundView class=%s\n", bgc[0] ? bgc : "-");
+        ch_glass_log_direct_subviews(bg, "dock.backgroundView");
+        uint64_t bl = r_responds_main(bg, "layer") ? r_msg2_main(bg, "layer", 0, 0, 0, 0) : 0;
+        ch_logf("[GLASSPROBE] ---- dock.backgroundView.layer tree ----\n");
+        int bbudget = 120;
+        ch_glass_walk_layer(bl, 0, &bbudget);
+    }
+
+    uint64_t layer = r_responds_main(dock, "layer") ? r_msg2_main(dock, "layer", 0, 0, 0, 0) : 0;
+    ch_logf("[GLASSPROBE] ---- dock.layer tree ----\n");
+    int budget = 100;
+    ch_glass_walk_layer(layer, 0, &budget);
+
+    if (r_is_objc_ptr(rootView)) {
+        ch_logf("[GLASSPROBE] ---- rootView direct subviews ----\n");
+        ch_glass_log_direct_subviews(rootView, "rootView");
+        uint64_t rootLayer = r_responds_main(rootView, "layer") ? r_msg2_main(rootView, "layer", 0, 0, 0, 0) : 0;
+        ch_logf("[GLASSPROBE] ---- rootView.layer tree ----\n");
+        budget = 70;
+        ch_glass_walk_layer(rootLayer, 0, &budget);
+    }
+    ch_logf("[GLASSPROBE] done\n");
+}
+
+#pragma mark - Glass Control
+
+NSString * const kCHGlassConfigKey = @"GlasserGlassControlConfig";
+
+typedef struct {
+    const char *key;
+    const char *recipes;
+} CHGlassElement;
+
+// Recipe names below are the ones SpringBoard actually instantiates on
+// iOS 27 (dumped from its live MTMaterialView layers), not the legacy
+// iOS 18 names:
+//  - Control Center's live materials are `modules` (the 25 module views:
+//    color matrix only, no blur), `overlayBackground` (background blur +
+//    color matrix) and `privacyCenterBackground` (blur + tint). The old
+//    `modulesBackground` / `modulesSheer` pair is not used there anymore;
+//    editing the `modulesSheer` descendant recipe made SpringBoard crash
+//    when Control Center loaded, so only plain recipes are edited now.
+//  - The App Library backdrop is `homeScreenOverlay` (plus the iPad
+//    variant), which used to be lumped in with folders.
+static const CHGlassElement kCHGlassElements[] = {
+    { "dock",         "dockDark,dockLight" },
+    { "ccBackground", "overlayBackground,privacyCenterBackground,modulesBackground" },
+    { "ccButtons",    "modules,auxiliary" },
+    { "folders",      "folderDark,folderLight,folderDarkSimplified,folderLightSimplified,folderExpandedBackgroundHome,folderExpandedBackgroundHomeSimplified" },
+    { "appLibrary",   "homeScreenOverlay,homeScreenOverlay-iPad" },
+    { "searchPill",   "spotlightBlurBackground,knowledgeBackground,knowledgeBackgroundDark" },
+    { NULL, NULL },
+};
+
+static double ch_glass_pct(id v, double fallback)
+{
+    double d = [v isKindOfClass:NSNumber.class] ? [v doubleValue] : fallback;
+    if (!isfinite(d)) d = fallback;
+    return MIN(MAX(d, 0.0), 100.0);
+}
+
+static NSArray<NSNumber *> *ch_glass_rgb_for_name(NSString *name)
+{
+    if ([name rangeOfString:@"Dark" options:NSCaseInsensitiveSearch].location != NSNotFound) return @[ @0.05, @0.05, @0.06 ];
+    if ([name rangeOfString:@"Light" options:NSCaseInsensitiveSearch].location != NSNotFound) return @[ @0.96, @0.97, @0.99 ];
+    return @[ @0.50, @0.50, @0.52 ];
+}
+
+// Opacity added by the Transparency (100 = stock glass, 0 = opaque) and
+// Dimming (0 = off, 100 = heavy dark overlay) controls, as one overlay.
+static bool ch_glass_overlay(NSString *name, double transparencyPct, double dimmingPct, double *outAlpha, double outRGB[3])
+{
+    double t = MIN(MAX(transparencyPct, 0.0), 100.0) / 100.0;
+    double d = MIN(MAX(dimmingPct, 0.0), 100.0) / 100.0;
+    double aT = (1.0 - t) * 0.85;
+    double aD = d * 0.60;
+    double totalA = 1.0 - (1.0 - aT) * (1.0 - aD);
+    NSArray<NSNumber *> *rgb = ch_glass_rgb_for_name(name);
+    double w = totalA > 0.0001 ? (aT * (1.0 - aD)) / totalA : 0.0;
+    for (int i = 0; i < 3; i++) outRGB[i] = rgb[i].doubleValue * w;
+    if (outAlpha) *outAlpha = totalA;
+    return totalA > 0.0001;
+}
+
+// result = (1 - alpha) * old + alpha * rgb
+static NSDictionary *ch_glass_matrix_with_overlay(NSDictionary *m, double alpha, const double rgb[3])
+{
+    if (![m isKindOfClass:NSDictionary.class] || alpha <= 0.0001) return m;
+    double k = 1.0 - alpha;
+    NSMutableDictionary *out = [m mutableCopy];
+    for (int row = 1; row <= 3; row++) {
+        for (int col = 1; col <= 4; col++) {
+            NSString *key = [NSString stringWithFormat:@"m%d%d", row, col];
+            double old = [m[key] isKindOfClass:NSNumber.class] ? [m[key] doubleValue] : (row == col ? 1.0 : 0.0);
+            out[key] = @(old * k);
+        }
+        NSString *key5 = [NSString stringWithFormat:@"m%d5", row];
+        double old5 = [m[key5] isKindOfClass:NSNumber.class] ? [m[key5] doubleValue] : 0.0;
+        double v = old5 * k + alpha * rgb[row - 1];
+        out[key5] = @(isfinite(v) ? v : 0.0);
+    }
+    return out;
+}
+
+static NSDictionary *ch_glass_tinting_with_overlay(NSDictionary *stockTinting, double alpha, const double rgb[3])
+{
+    if (alpha <= 0.0001) return stockTinting;
+    double stockA = [stockTinting[@"tintAlpha"] isKindOfClass:NSNumber.class] ? [stockTinting[@"tintAlpha"] doubleValue] : 0.0;
+    stockA = MIN(MAX(stockA, 0.0), 1.0);
+    double sc[3] = { 0.5, 0.5, 0.5 };
+    NSDictionary *tc = [stockTinting[@"tintColor"] isKindOfClass:NSDictionary.class] ? stockTinting[@"tintColor"] : nil;
+    if (tc) {
+        if ([tc[@"white"] isKindOfClass:NSNumber.class]) {
+            double wv = [tc[@"white"] doubleValue];
+            sc[0] = sc[1] = sc[2] = wv;
+        } else {
+            NSArray<NSString *> *keys = @[ @"red", @"green", @"blue" ];
+            for (int i = 0; i < 3; i++) if ([tc[keys[i]] isKindOfClass:NSNumber.class]) sc[i] = [tc[keys[i]] doubleValue];
+        }
+    }
+    double outA = 1.0 - (1.0 - stockA) * (1.0 - alpha);
+    if (outA <= 0.0001) return stockTinting;
+    double outC[3];
+    for (int i = 0; i < 3; i++) outC[i] = MIN(MAX((sc[i] * stockA * (1.0 - alpha) + rgb[i] * alpha) / outA, 0.0), 1.0);
+    return @{ @"tintAlpha": @(outA),
+              @"tintColor": @{ @"alpha": @1.0, @"red": @(outC[0]), @"green": @(outC[1]), @"blue": @(outC[2]) } };
+}
+
+static NSData *ch_glass_plist_data(NSDictionary *plist)
+{
+    return [NSPropertyListSerialization dataWithPropertyList:plist format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
+}
+
+// Apple's recipe with Glass Control applied. nil when nothing changes.
+static NSDictionary *ch_glass_edit_plain(NSString *name, NSDictionary *plist, double blurPct,
+                                         double transpPct, double dimPct, bool hideBackground)
+{
+    if (![plist isKindOfClass:NSDictionary.class]) return nil;
+    NSMutableDictionary *changed = [plist mutableCopy];
+    NSMutableDictionary *base = [plist[@"baseMaterial"] isKindOfClass:NSDictionary.class]
+        ? [plist[@"baseMaterial"] mutableCopy] : [NSMutableDictionary dictionary];
+    if (hideBackground) {
+        base[@"materialFiltering"] = @{ @"blurRadius": @0 };
+        [base removeObjectForKey:@"tinting"];
+        changed[@"baseMaterial"] = base;
+        return [changed isEqual:plist] ? nil : changed;
+    }
+    NSMutableDictionary *filtering = [base[@"materialFiltering"] isKindOfClass:NSDictionary.class]
+        ? [base[@"materialFiltering"] mutableCopy] : [NSMutableDictionary dictionary];
+    bool touched = false;
+    if ([filtering[@"blurRadius"] isKindOfClass:NSNumber.class]) {
+        double stockBlur = [filtering[@"blurRadius"] doubleValue];
+        double newBlur = stockBlur * blurPct / 100.0;
+        newBlur = round(newBlur * 100.0) / 100.0;
+        if (fabs(newBlur - stockBlur) > 0.001) {
+            filtering[@"blurRadius"] = @(MIN(MAX(newBlur, 0.0), 100.0));
+            touched = true;
+        }
+    }
+    double alpha = 0, rgb[3] = { 0, 0, 0 };
+    bool canTint = [filtering[@"colorMatrix"] isKindOfClass:NSDictionary.class]
+        || [filtering[@"blurRadius"] isKindOfClass:NSNumber.class];
+    if (canTint && ch_glass_overlay(name, transpPct, dimPct, &alpha, rgb)) {
+        if ([filtering[@"colorMatrix"] isKindOfClass:NSDictionary.class]) {
+            filtering[@"colorMatrix"] = ch_glass_matrix_with_overlay(filtering[@"colorMatrix"], alpha, rgb);
+            touched = true;
+        } else {
+            NSDictionary *stockTint = [plist[@"baseMaterial"][@"tinting"] isKindOfClass:NSDictionary.class]
+                ? plist[@"baseMaterial"][@"tinting"] : nil;
+            NSDictionary *newTint = ch_glass_tinting_with_overlay(stockTint, alpha, rgb);
+            if (![newTint isEqual:stockTint]) {
+                base[@"tinting"] = newTint;
+                touched = true;
+            }
+        }
+    }
+    if (!touched) return nil;
+    base[@"materialFiltering"] = filtering;
+    changed[@"baseMaterial"] = base;
+    return [changed isEqual:plist] ? nil : changed;
+}
+
+// Descendant recipes (e.g. Control Center's modulesSheer, whose ancestor
+// modules holds the color matrix): ours points at an edited copy of the
+// ancestor and keeps Apple's descendant changes, editing its blur radius.
+// Returns true and the two recipe files when something changes.
+static bool ch_glass_edit_descendant(NSString *name, NSDictionary *desc, double blurPct,
+                                     double transpPct, double dimPct, bool hideBackground,
+                                     NSData **outAncestorData, NSData **outDescData)
+{
+    NSString *ancestor = [desc[@"ancestorRecipe"] isKindOfClass:NSString.class] ? desc[@"ancestorRecipe"] : nil;
+    NSURL *ancUrl = ancestor ? ch_sbmat_system_recipe_url(ancestor) : nil;
+    NSData *ancData = ancUrl ? [NSData dataWithContentsOfURL:ancUrl] : nil;
+    NSDictionary *ancPlist = ancData ? [NSPropertyListSerialization propertyListWithData:ancData options:0 format:NULL error:nil] : nil;
+    if (![ancPlist isKindOfClass:NSDictionary.class]) return false;
+
+    NSMutableDictionary *ancChanged = [ancPlist mutableCopy];
+    NSMutableDictionary *ancBase = [ancPlist[@"baseMaterial"] isKindOfClass:NSDictionary.class]
+        ? [ancPlist[@"baseMaterial"] mutableCopy] : [NSMutableDictionary dictionary];
+    NSMutableDictionary *ancFilter = [ancBase[@"materialFiltering"] isKindOfClass:NSDictionary.class]
+        ? [ancBase[@"materialFiltering"] mutableCopy] : [NSMutableDictionary dictionary];
+    NSMutableDictionary *changes = [desc[@"descendantDescription"] isKindOfClass:NSDictionary.class]
+        ? [desc[@"descendantDescription"] mutableCopy] : [NSMutableDictionary dictionary];
+    NSMutableDictionary *dBase = [changes[@"baseMaterial"] isKindOfClass:NSDictionary.class]
+        ? [changes[@"baseMaterial"] mutableCopy] : [NSMutableDictionary dictionary];
+    NSMutableDictionary *dFilter = [dBase[@"materialFiltering"] isKindOfClass:NSDictionary.class]
+        ? [dBase[@"materialFiltering"] mutableCopy] : [NSMutableDictionary dictionary];
+    bool ancTouched = false, descTouched = false;
+
+    if (hideBackground) {
+        ancFilter = [@{ @"blurRadius": @0 } mutableCopy];
+        [ancBase removeObjectForKey:@"tinting"];
+        ancTouched = true;
+        dFilter[@"blurRadius"] = @0;
+        [dFilter removeObjectForKey:@"backdropScale"];
+        [dBase removeObjectForKey:@"tinting"];
+        descTouched = true;
+    } else {
+        NSMutableDictionary *blurFilter = [dFilter[@"blurRadius"] isKindOfClass:NSNumber.class] ? dFilter : ancFilter;
+        if ([blurFilter[@"blurRadius"] isKindOfClass:NSNumber.class]) {
+            double stockBlur = [blurFilter[@"blurRadius"] doubleValue];
+            double newBlur = round(stockBlur * blurPct / 100.0 * 100.0) / 100.0;
+            newBlur = MIN(MAX(newBlur, 0.0), 100.0);
+            if (fabs(newBlur - stockBlur) > 0.001) {
+                blurFilter[@"blurRadius"] = @(newBlur);
+                if (blurFilter == dFilter) descTouched = true; else ancTouched = true;
+            }
+        }
+        double alpha = 0, rgb[3] = { 0, 0, 0 };
+        if (ch_glass_overlay(name, transpPct, dimPct, &alpha, rgb)) {
+            if ([ancFilter[@"colorMatrix"] isKindOfClass:NSDictionary.class]) {
+                ancFilter[@"colorMatrix"] = ch_glass_matrix_with_overlay(ancFilter[@"colorMatrix"], alpha, rgb);
+                ancTouched = true;
+            } else {
+                NSDictionary *stockTint = [dBase[@"tinting"] isKindOfClass:NSDictionary.class] ? dBase[@"tinting"]
+                    : ([ancBase[@"tinting"] isKindOfClass:NSDictionary.class] ? ancBase[@"tinting"] : nil);
+                NSDictionary *newTint = ch_glass_tinting_with_overlay(stockTint, alpha, rgb);
+                if (![newTint isEqual:stockTint]) {
+                    dBase[@"tinting"] = newTint;
+                    descTouched = true;
+                }
+            }
+        }
+    }
+    if (!ancTouched && !descTouched) return false;
+
+    ancBase[@"materialFiltering"] = ancFilter;
+    ancChanged[@"baseMaterial"] = ancBase;
+    if (dFilter.count) dBase[@"materialFiltering"] = dFilter;
+    if (dBase.count) changes[@"baseMaterial"] = dBase;
+    NSString *ours = [@"laraext-" stringByAppendingString:name];
+    NSDictionary *descPlist = @{ @"ancestorRecipe": ours, @"descendantDescription": changes };
+    NSData *ad = ch_glass_plist_data(ancChanged);
+    NSData *dd = ch_glass_plist_data(descPlist);
+    if (!ad || !dd) return false;
+    if (outAncestorData) *outAncestorData = ad;
+    if (outDescData) *outDescData = dd;
+    return true;
+}
+
+bool ch_glass_apply(NSDictionary *config, NSString **why)
+{
+    __autoreleasing NSString *dummy = nil;
+    if (!why) why = &dummy;
+    if (![config isKindOfClass:NSDictionary.class]) config = @{};
+    NSDictionary *global = [config[@"global"] isKindOfClass:NSDictionary.class] ? config[@"global"] : @{};
+    NSDictionary *elements = [config[@"elements"] isKindOfClass:NSDictionary.class] ? config[@"elements"] : @{};
+    bool dockDisabler = [config[@"dockDisabler"] boolValue];
+    double gBlur = ch_glass_pct(global[@"blur"], 100.0);
+    double gTransp = ch_glass_pct(global[@"transparency"], 100.0);
+    double gDim = ch_glass_pct(global[@"dimming"], 0.0);
+    ch_logf("[GLASS] apply dockDisabler=%d global blur=%.0f transparency=%.0f dimming=%.0f\n",
+            dockDisabler ? 1 : 0, gBlur, gTransp, gDim);
+
+    NSMutableArray<NSString *> *allNames = [NSMutableArray array];
+    NSMutableSet<NSString *> *disabled = [NSMutableSet set];
+    NSMutableDictionary<NSString *, NSData *> *files = [NSMutableDictionary dictionary];
+    for (const CHGlassElement *el = kCHGlassElements; el->key; el++) {
+        NSArray<NSString *> *recipes = [@(el->recipes) componentsSeparatedByString:@","];
+        NSDictionary *c = [elements[@(el->key)] isKindOfClass:NSDictionary.class] ? elements[@(el->key)] : nil;
+        bool included = c ? (c[@"included"] ? [c[@"included"] boolValue] : YES) : YES;
+        bool custom = c ? [c[@"custom"] boolValue] : NO;
+        double blur = custom ? ch_glass_pct(c[@"blur"], gBlur) : gBlur;
+        double transp = custom ? ch_glass_pct(c[@"transparency"], gTransp) : gTransp;
+        double dim = custom ? ch_glass_pct(c[@"dimming"], gDim) : gDim;
+        bool hide = strcmp(el->key, "dock") == 0 && dockDisabler;
+        bool active = hide || included;
+        if (hide) included = true;
+        ch_logf("[GLASS] %s: %s%s\n", el->key,
+                !active ? "untouched" : hide ? "background disabled" : "active",
+                active && !hide ? [[NSString stringWithFormat:@" blur=%.0f transparency=%.0f dimming=%.0f", blur, transp, dim] UTF8String] : "");
+        for (NSString *name in recipes) {
+            [allNames addObject:name];
+            [allNames addObject:[@"laraext-" stringByAppendingString:name]];
+            if (!active) continue;
+            if (hide) [disabled addObject:name];
+
+            NSURL *url = ch_sbmat_system_recipe_url(name);
+            if (url) {
+                NSData *data = [NSData dataWithContentsOfURL:url];
+                NSDictionary *plist = data ? [NSPropertyListSerialization propertyListWithData:data options:0 format:NULL error:nil] : nil;
+                if (![plist isKindOfClass:NSDictionary.class]) { ch_logf("[GLASS] %s: missing on this iOS\n", name.UTF8String); continue; }
+                NSDictionary *edited = ch_glass_edit_plain(name, plist, blur, transp, dim, hide);
+                if (!edited) continue;
+                NSData *out = ch_glass_plist_data(edited);
+                if (out) files[[name stringByAppendingPathExtension:@"materialrecipe"]] = out;
+                continue;
+            }
+            NSDictionary *desc = ch_sbmat_system_descendant(name);
+            if (!desc) { ch_logf("[GLASS] %s: not on this iOS version, skipped\n", name.UTF8String); continue; }
+            NSData *ancData = nil, *descData = nil;
+            if (!ch_glass_edit_descendant(name, desc, blur, transp, dim, hide, &ancData, &descData)) continue;
+            NSString *ours = [@"laraext-" stringByAppendingString:name];
+            files[[ours stringByAppendingPathExtension:@"materialrecipe"]] = ancData;
+            files[[name stringByAppendingPathExtension:@"descendantrecipe"]] = descData;
+        }
+    }
+
+    uint64_t slot = ch_sbmat_cache_slot(@"dockDark");
+    uint64_t cache = slot ? ch_remote_read64(slot) : 0;
+    if (!r_is_objc_ptr(cache) || !r_msg2(cache, "isKindOfClass:", r_class("NSDictionary"), 0, 0, 0)) {
+        ch_logf("[GLASS] recipe cache: %s\n", slot ? "not a dictionary in SpringBoard" : "not found");
+        *why = @"CoreMaterial's recipe cache wasn't found. Check the log.";
+        return false;
+    }
+    uint64_t bundleCls = r_class("NSBundle");
+    if (!r_responds(bundleCls, "_setCoreMaterialOverrideRecipeBundleURL:")) {
+        *why = @"This iOS version has no CoreMaterial override.";
+        return false;
+    }
+
+    static char previousDir[256];
+    uint64_t url = 0, dir = 0;
+    if (files.count) {
+        dir = ch_sbmat_write_folder(files);
+        url = dir ? r_msg2(r_class("NSURL"), "fileURLWithPath:", dir, 0, 0, 0) : 0;
+        if (!r_is_objc_ptr(url)) {
+            if (dir) r_release(dir);
+            *why = @"The recipes couldn't be written for SpringBoard.";
+            return false;
+        }
+    }
+    r_msg2_main(bundleCls, "_setCoreMaterialOverrideRecipeBundleURL:", url, 0, 0, 0);
+    uint64_t fm = r_msg2(r_class("NSFileManager"), "defaultManager", 0, 0, 0, 0);
+    if (previousDir[0]) {
+        uint64_t old = r_cfstr(previousDir);
+        r_msg2(fm, "removeItemAtPath:error:", old, 0, 0, 0);
+        ch_sbmat_cfrelease(old);
+        previousDir[0] = 0;
+    }
+    if (dir) {
+        r_read_nsstring(dir, previousDir, sizeof(previousDir));
+        r_release(dir);
+    }
+
+    for (NSString *name in allNames) {
+        uint64_t key = r_cfstr(name.UTF8String);
+        r_msg2_main(cache, "removeObjectForKey:", key, 0, 0, 0);
+        ch_sbmat_cfrelease(key);
+    }
+    if (files.count) {
+        uint64_t layerCls = r_class("MTMaterialLayer");
+        uint64_t probe = r_is_objc_ptr(layerCls) ? r_msg2_main(r_msg2_main(layerCls, "alloc", 0, 0, 0, 0), "init", 0, 0, 0, 0) : 0;
+        if (!r_is_objc_ptr(probe)) { *why = @"CoreMaterial couldn't load the recipes."; return false; }
+        for (NSString *file in files) {
+            uint64_t key = r_cfstr(file.stringByDeletingPathExtension.UTF8String);
+            r_msg2_main(probe, "setRecipeName:", key, 0, 0, 0);
+            bool loaded = r_msg2_main(cache, "objectForKey:", key, 0, 0, 0) != 0;
+            ch_sbmat_cfrelease(key);
+            ch_logf("[GLASS] %s: %s\n", file.stringByDeletingPathExtension.UTF8String, loaded ? "ours" : "not loaded");
+        }
+        r_release(probe);
+    }
+
+    g_ch_sbmat_disabled = [disabled copy];
+    NSSet<NSString *> *managed = [NSSet setWithArray:allNames];
+    uint64_t dockView = ch_sbmat_dock_material_view();
+    bool dockOK = dockView && ch_sbmat_reload_view(dockView, true);
+    uint64_t rootView = ch_sbmat_root_folder_view();
+    uint64_t dock = r_is_objc_ptr(rootView) && r_responds_main(rootView, "dockView")
+        ? r_msg2_main(rootView, "dockView", 0, 0, 0, 0) : 0;
+    if (!dockOK && r_is_objc_ptr(dock)) dockOK = ch_sbmat_reload_views_under(dock, managed, "Dock", true) > 0;
+    ch_sbmat_reload_folder_icons(managed);
+    ch_sbmat_reload_control_center(managed);
+    ch_sbmat_reload_home_backdrop(managed);
+    // Search background (SBSearchBackdropView, recipe knowledgeBackground*) and
+    // any other matching material views on the Home Screen.
+    int homeReloaded = r_is_objc_ptr(rootView)
+        ? ch_sbmat_reload_views_under(rootView, managed, "Home Screen", true) : 0;
+    ch_logf("[GLASS] applied: %lu recipe file(s), dock %s, home screen %d reloaded\n", (unsigned long)files.count,
+            dockOK ? "reloaded" : "not found", homeReloaded);
+    return true;
+}
+
+// Cleanly exits SpringBoard so launchd restarts it (a respring), e.g. after
+// Dock/Glass preference keys were written. Must be called on an active
+// SpringBoard RemoteCall session; the call never returns remotely.
+void ch_glass_exit_springboard(void)
+{
+    ch_logf("[GLASS] exiting SpringBoard for respring\n");
+    r_dlsym_call(R_TIMEOUT, "exit", 0, 0, 0, 0, 0, 0, 0, 0);
+}
+
+bool ch_glass_apply_saved(char *whyOut, size_t whyLen)
+{
+    if (whyOut && whyLen) whyOut[0] = '\0';
+    NSDictionary *config = [NSUserDefaults.standardUserDefaults dictionaryForKey:kCHGlassConfigKey];
+    NSString *why = nil;
+    bool ok = ch_glass_apply(config ?: @{}, &why);
     if (whyOut && whyLen) snprintf(whyOut, whyLen, "%s", why ? why.UTF8String : "");
     return ok;
 }

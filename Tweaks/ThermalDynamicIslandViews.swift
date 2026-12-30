@@ -310,9 +310,22 @@ struct PartialRestoreApplySection: View {
     @State private var resultMessage: String?
     @State private var resultIsError = false
 
+    private var usesKernel: Bool { WSKernelRestore.enabled }
+    private var canApply: Bool { usesKernel ? KXKernelFile.isReady : transport.isReady }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if !transport.isReady {
+            if usesKernel {
+                if KXKernelFile.isReady {
+                    Text(wtLang.tr("Kernel file access is ready. Apply writes directly through the kernel exploit — no pairing file or VPN needed."))
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                } else {
+                    Text(wtLang.tr("Kernel file access is not ready. On the KernelX tab, tap Run Exploit, then Initialize System."))
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+            } else if !transport.isReady {
                 TransportGateCard(status: transport) {
                     transport = TransportGate.check()
                 }
@@ -323,7 +336,7 @@ struct PartialRestoreApplySection: View {
                 showConfirm = true
             }
             .buttonStyle(.borderedProminent)
-            .disabled(isRunning || !transport.isReady)
+            .disabled(isRunning || !canApply)
 
             if isRunning {
                 ProgressView()

@@ -64,6 +64,15 @@ func cy_sbl_selected_name(_ out: UnsafeMutablePointer<CChar>?, _ outLen: Int)
 @_silgen_name("cy_powercuff_apply")
 func cy_powercuff_apply(_ level: UnsafePointer<CChar>?) -> Bool
 
+@_silgen_name("cy_carrieralias_apply")
+func cy_carrieralias_apply(_ proc: UnsafeMutableRawPointer?, _ json: UnsafePointer<CChar>?) -> Bool
+@_silgen_name("cy_carrieralias_stop")
+func cy_carrieralias_stop(_ proc: UnsafeMutableRawPointer?) -> Bool
+@_silgen_name("cy_carrieralias_has_state")
+func cy_carrieralias_has_state() -> Bool
+@_silgen_name("cy_carrieralias_seen")
+func cy_carrieralias_seen(_ out: UnsafeMutablePointer<CChar>?, _ outLen: Int)
+
 @_silgen_name("cy_locationsim_apply")
 func cy_locationsim_apply(_ lat: Double, _ lon: Double, _ alt: Double, _ hacc: Double, _ vacc: Double, _ host: UnsafePointer<CChar>?, _ launch: Bool, _ strict: Bool) -> Bool
 @_silgen_name("cy_locationsim_stop")

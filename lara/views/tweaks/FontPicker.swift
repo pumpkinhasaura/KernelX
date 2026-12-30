@@ -321,7 +321,10 @@ private func viewfontfile(path: String, size: CGFloat) -> Font {
 
 private let fontkey = "customfonts"
 private let fontrepokey = "fontrepos"
-private let defaultrepo = "https://raw.githubusercontent.com/rooootdev/larafonts/main/fonts.json"
+private let legacydefaultrepo = "https://raw.githubusercontent.com/rooootdev/larafonts/main/fonts.json"
+private let chinesedefaultrepo = "https://raw.githubusercontent.com/asac123/lara-fonts-ios27/main/fonts.json"
+private let defaultrepos = [chinesedefaultrepo, legacydefaultrepo]
+private let defaultrepo = chinesedefaultrepo
 
 private func load() -> [importedfont] {
     guard let storeddata = UserDefaults.standard.data(forKey: fontkey),
@@ -345,9 +348,15 @@ private func loadrepourls() -> [String] {
     if let storeddata = UserDefaults.standard.data(forKey: fontrepokey),
        let urls = try? JSONDecoder().decode([String].self, from: storeddata),
        !urls.isEmpty {
+        // Add the new Chinese iOS 27 default repository for existing users.
+        if !urls.contains(chinesedefaultrepo) {
+            let migrated = [chinesedefaultrepo] + urls
+            saverepourls(migrated)
+            return migrated
+        }
         return urls
     }
-    return [defaultrepo]
+    return defaultrepos
 }
 
 private func saverepourls(_ urls: [String]) {
@@ -357,7 +366,7 @@ private func saverepourls(_ urls: [String]) {
 }
 
 private func isdefaultrepo(_ url: String) -> Bool {
-    url == defaultrepo
+    defaultrepos.contains(url)
 }
 
 struct fontrepostate: Identifiable {
@@ -424,7 +433,15 @@ struct repofontrow: View {
 
         Button {
             if iddownloaded, let localurl {
-                let result = FontOverwriteSafety.backupAndOverwrite(mgr: mgr, target: laramgr.fontpath, sourceURL: localurl)
+                let target: String
+                if font.name.contains("②") || font.name.localizedCaseInsensitiveContains("Italic") {
+                    target = laramgr.italicfontpath
+                } else if font.name.contains("③") || font.name.localizedCaseInsensitiveContains("Mono") {
+                    target = laramgr.monofontpath
+                } else {
+                    target = laramgr.fontpath
+                }
+                let result = FontOverwriteSafety.backupAndOverwrite(mgr: mgr, target: target, sourceURL: localurl)
                 result.ok ? mgr.logmsg("font changed to \(font.name)") : mgr.logmsg("font overwrite refused: \(result.message)")
             } else {
                 Task {
@@ -663,7 +680,7 @@ final class fontrepostore: ObservableObject {
     func removerepo(_ url: String) {
         repourls.removeAll { $0 == url }
         if repourls.isEmpty {
-            repourls = [defaultrepo]
+            repourls = defaultrepos
         }
         saverepourls(repourls)
         Task { @MainActor in

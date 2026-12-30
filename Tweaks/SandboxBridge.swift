@@ -184,19 +184,60 @@ enum AppGroupResolver {
 /// worse_query extension is consumed and releaseExtension() is a no-op for it.
 let kxDirectAccessHandle: Int64 = 0x4B58_0001
 
-/// True when the current process already has filesystem access outside its
-/// sandbox. lara's "Initialize System" (sbx_escape) rewrites this process's
-/// sandbox extension to cover "/", which makes /private/var/mobile/Library
-/// and the app-container root accessible. A sandboxed app can never reach
-/// either of them, so this is a reliable probe.
-func kxHostIsEscaped() -> Bool {
+/// Settings -> File Access: use the kernel exploit's sandbox escape for
+/// file access instead of worse_query / hotd0g. Default is ON.
+let kxKernelOnlyAccessKey = "kx.kernelFileAccessOnly"
+
+func kxKernelOnlyAccessEnabled() -> Bool {
+    let d = UserDefaults.standard
+    if d.object(forKey: kxKernelOnlyAccessKey) == nil { return true }
+    return d.bool(forKey: kxKernelOnlyAccessKey)
+}
+
+private func kxRawHostIsEscaped() -> Bool {
     return access("/private/var/mobile/Library", R_OK | W_OK | X_OK) == 0
         && access("/private/var/mobile/Containers/Data/Application", R_OK | X_OK) == 0
 }
 
+private let kxKernelEscapeLock = NSLock()
+private var kxKernelEscapeTried = false
+
+/// Runs lara's kernel-backed sandbox escape (sbx_escape) in this process.
+/// Safe to call from the embedded TweaksKit framework: the host app exports
+/// ds_is_ready / ds_get_our_proc / sbx_escape from the main executable.
+func kxEnsureKernelAccess() -> Bool {
+    if kxRawHostIsEscaped() { return true }
+    kxKernelEscapeLock.lock()
+    defer { kxKernelEscapeLock.unlock() }
+    if kxRawHostIsEscaped() { return true }
+    guard let handle = dlopen(nil, RTLD_NOW) else { return false }
+    guard let readySym = dlsym(handle, "ds_is_ready"),
+          let procSym = dlsym(handle, "ds_get_our_proc"),
+          let escSym = dlsym(handle, "sbx_escape") else { return false }
+    typealias ReadyFn = @convention(c) () -> Bool
+    typealias ProcFn = @convention(c) () -> UInt64
+    typealias EscFn = @convention(c) (UInt64) -> Int32
+    let ready = unsafeBitCast(readySym, to: ReadyFn.self)
+    guard ready() else { return false }
+    let proc = unsafeBitCast(procSym, to: ProcFn.self)
+    let esc = unsafeBitCast(escSym, to: EscFn.self)
+    let rc = esc(proc())
+    print("[kernel-access] sbx_escape rc=\(rc)")
+    return kxRawHostIsEscaped()
+}
+
+/// True when the current process already has filesystem access outside its
+/// sandbox. With kernel-only access on, this first tries the kernel-backed
+/// sandbox escape. The old worse_query / hotd0g routes are not used then.
+func kxHostIsEscaped() -> Bool {
+    if kxRawHostIsEscaped() { return true }
+    return kxKernelOnlyAccessEnabled() && kxEnsureKernelAccess()
+}
+
 /// True when plain file access to `path` already works, either because the
 /// host app escaped its sandbox (KernelX) or because the path is inside the
-/// app's own container. When false, callers fall back to worse_query.
+/// app's own container. When false, callers fall back to worse_query unless
+/// kernel-only access is enabled.
 func kxHasDirectAccess(_ path: String, create: Bool = false) -> Bool {
     if kxHostIsEscaped() { return true }
     var isDir: ObjCBool = false
@@ -213,6 +254,10 @@ func consumeExtension(_ path: String, create: Bool = false) -> Int64 {
     if kxHasDirectAccess(path, create: create) {
         print("[AppGroup] direct host access (KernelX escape): \(path)")
         return kxDirectAccessHandle
+    }
+    if kxKernelOnlyAccessEnabled() {
+        print("[AppGroup] kernel-only file access is ON, but kernel access is not ready for \(path). Run the exploit and Initialize System.")
+        return -6
     }
     let useAltFlags = path.contains("/var/mobile/Containers/Shared/AppGroup") &&
         ProcessInfo.processInfo.operatingSystemVersion.majorVersion == 26
@@ -252,6 +297,10 @@ func consumeGestaltExtension() -> Int64 {
        kxHasDirectAccess(MGPaths.gestalt, create: false) {
         print("[AppGroup] direct host access to MobileGestalt (KernelX escape)")
         return kxDirectAccessHandle
+    }
+    if kxKernelOnlyAccessEnabled() {
+        print("[AppGroup] kernel-only file access is ON, but kernel access is not ready for MobileGestalt.")
+        return -6
     }
     let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
     var lastFailure: Int64 = -1

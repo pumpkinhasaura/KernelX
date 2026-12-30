@@ -72,27 +72,14 @@ struct TweaksView: View {
                 Section(header: HeaderLabel(text: "SpringBoard", icon: "house")) {
                     NavigationLink("RemoteCall Customizer", destination: RemoteView(mgr: mgr))
                         .disabled(!mgr.rcready)
-                    NavigationLink("Liquid Glass", destination: LiquidGlassView())
-                        .disabled(!mgr.vfsready)
+                    NavigationLink("Glass Control (Glasser)", destination: GlassControlView(mgr: mgr))
+                        .disabled(!mgr.rcready)
                     NavigationLink("SpringBoard Customizer", destination: SpringBoardView(mgr: mgr))
                         .disabled(!mgr.vfsready)
                     NavigationLink("Fluidity", destination: FluidityTweakView(mgr: mgr))
                         .disabled(!mgr.rcready)
-                    NavigationLink(destination: CylinderTweaksView(mgr: mgr)) {
-                        HStack {
-                            Text(L("Cylinder"))
-                            Spacer()
-                            Text(L("NOT WORKING"))
-                                .font(.caption2)
-                                .fontWeight(.semibold)
-                                .foregroundColor(.orange)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.orange.opacity(0.12))
-                                .clipShape(Capsule())
-                        }
-                    }
-                    .disabled(!mgr.dsready)
+                    NavigationLink("Cylinder", destination: CylinderTweaksView(mgr: mgr))
+                        .disabled(!mgr.rcready)
                 }
 
                 Section(header: HeaderLabel(text: "Lock Screen", icon: "lock")) {

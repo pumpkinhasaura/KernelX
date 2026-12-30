@@ -57,6 +57,18 @@ struct CreditsView: View {
                 LinkCreditCell(name: "leminlimez", description: "Various Cowabunga Tweaks", url: "https://github.com/leminlimez") {
                     LinkCreditIcon(url: "https://github.com/leminlimez.png")
                 }
+                LinkCreditCell(name: "kolbicz — Cyanide-terminus beta-7", description: "Cyanide tweak ports, Carrier Alias, Powercuff, CarPlay without Siri (AGPL-3.0)", url: "https://github.com/kolbicz/Cyanide-terminus") {
+                    LinkCreditIcon(url: "https://github.com/kolbicz.png")
+                }
+                LinkCreditCell(name: "Mr-P0tat00 — Glasser", description: "Glass Control per-element Liquid Glass recipes and global switches (AGPL-3.0)", url: "https://github.com/Mr-P0tat00/Glasser") {
+                    LinkCreditIcon(url: "https://github.com/Mr-P0tat00.png")
+                }
+                LinkCreditCell(name: "vishalvinjapuri — ios-cylinder v1.1.0", description: "Recorded Core Animation Cylinder effects engine and scripts (MIT)", url: "https://github.com/vishalvinjapuri/ios-cylinder") {
+                    LinkCreditIcon(url: "https://github.com/vishalvinjapuri.png")
+                }
+                LinkCreditCell(name: "asac123 — lara-fonts-ios27", description: "Chinese iOS 27 font repository (LXGW WenKai, Smiley Sans, Noto Sans SC)", url: "https://github.com/asac123/lara-fonts-ios27") {
+                    LinkCreditIcon(url: "https://github.com/asac123.png")
+                }
                 LinkCreditCell(name: "kolbicz", description: "Cyanide tweak ports (AGPL-3.0)", url: "https://github.com/kolbicz/Cyanide") {
                     LinkCreditIcon(url: "https://github.com/kolbicz.png")
                 }
