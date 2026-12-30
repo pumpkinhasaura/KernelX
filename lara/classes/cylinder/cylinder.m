@@ -42,6 +42,9 @@
 #import "cylinder_recorder.h"
 #import "../cyanide_home/CHRemote.h"
 #define log_user ch_logf
+#define remote_read ch_remote_read
+#define remote_write ch_remote_write
+#define remote_write64 ch_remote_write64
 
 #import <QuartzCore/QuartzCore.h>
 #import <UIKit/UIKit.h>
